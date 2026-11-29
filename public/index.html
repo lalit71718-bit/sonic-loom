@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bol Khata: voice ledger for small shops</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="wrap">
+    <header>
+      <h1>Bol Khata</h1>
+      <p class="tag">Speak a sale. We write it in your khata.</p>
+    </header>
+
+    <section class="card">
+      <div class="row">
+        <select id="lang" aria-label="Speaking language">
+          <option value="hi-IN">Hindi (हिन्दी)</option>
+          <option value="en-IN">English (India)</option>
+        </select>
+      </div>
+      <button id="mic" class="mic" type="button">🎤 Tap and speak</button>
+      <p id="status" class="status" role="status"></p>
+      <p id="reply" class="reply" role="status" hidden></p>
+
+      <label for="text">What you heard (or type it here)</label>
+      <textarea id="text" rows="2" placeholder='Try: "teen chai, do samosa, 150 rupaye" or "Ramesh ko 200 udhaar"'></textarea>
+      <div class="row">
+        <button id="run" type="button" class="secondary">Send</button>
+      </div>
+      <p class="hint">Examples: "Ramesh ko 200 udhaar", "Ramesh ne 50 diye", "Ramesh ka baaki kitna hai", "aaj kitna becha", "last wali cancel karo"</p>
+    </section>
+
+    <section class="card" id="preview" hidden>
+      <h2>Confirm this sale</h2>
+      <ul id="items" class="items"></ul>
+      <div class="fields">
+        <label>Customer name (optional)
+          <input id="customer" type="text" maxlength="40" placeholder="e.g. Ramesh" autocomplete="off" />
+        </label>
+        <label>Amount ₹
+          <input id="amount" type="number" min="0" step="1" inputmode="numeric" />
+        </label>
+        <label>Type
+          <select id="status-select">
+            <option value="paid">Paid</option>
+            <option value="credit">Udhaar (credit)</option>
+          </select>
+        </label>
+      </div>
+      <ul id="warnings" class="warnings"></ul>
+      <div class="row">
+        <button id="save" type="button">Save to khata</button>
+        <button id="cancel" type="button" class="secondary">Cancel</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Today's khata</h2>
+      <div id="totals" class="totals"></div>
+      <ul id="entries" class="entries"></ul>
+      <p id="empty" class="muted" hidden></p>
+    </section>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

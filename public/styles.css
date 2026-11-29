@@ -1,0 +1,170 @@
+:root {
+  --bg: #fff8ef;
+  --card: #ffffff;
+  --ink: #2b2118;
+  --muted: #6f5f50;
+  --accent: #e8702a;
+  --accent-ink: #ffffff;
+  --soft: #f4ebdf;
+  --line: #efe3d3;
+  --warn: #b5482a;
+  --good: #2e7d4f;
+}
+
+*{ box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", "Noto Sans Devanagari", sans-serif;
+  font-size: 16px;
+  line-height: 1.4;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.wrap {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 20px 16px 48px;
+}
+
+header h1 { margin: 0; font-size: 1.9rem; }
+.tag { margin: 4px 0 16px; color: var(--muted); }
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+
+h2 { margin: 0 0 12px; font-size: 1.15rem; }
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin: 10px 0;
+}
+
+label {
+  display: block;
+  font-size: 0.92rem;
+  color: var(--muted);
+  margin-top: 10px;
+}
+label > input, label > select { margin-top: 4px; }
+
+select, input, textarea {
+  font: inherit;
+  font-size: 16px; /* 16px stops iOS from zooming in on focus */
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  max-width: 100%;
+}
+textarea { width: 100%; resize: vertical; }
+input[type="number"] { width: 100%; }
+input[type="text"] { width: 100%; }
+
+button {
+  font: inherit;
+  font-weight: 600;
+  padding: 10px 16px;
+  border: none;
+  border-radius: 10px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+button.secondary { background: var(--soft); color: var(--ink); }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 3px solid #f3b27f;
+  outline-offset: 2px;
+}
+button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Big mic button: the main thing a shopkeeper taps */
+.mic {
+  display: block;
+  width: 100%;
+  min-height: 84px;
+  margin: 6px 0 10px;
+  font-size: 1.35rem;
+  border-radius: 16px;
+}
+.mic:disabled { background: #b9a898; opacity: 1; }
+.mic.listening {
+  background: var(--warn);
+  animation: pulse 1s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.7; }
+}
+
+.status { min-height: 1.4em; color: var(--muted); margin: 6px 0; }
+.reply {
+  margin: 8px 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #e9f5ee;
+  color: var(--good);
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+.hint { font-size: 0.85rem; color: var(--muted); margin: 8px 0 0; }
+.muted { color: var(--muted); }
+
+.fields { display: grid; gap: 4px; }
+
+.items, .entries, .warnings { list-style: none; padding: 0; margin: 0; }
+.items li, .entries li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.warnings li { color: var(--warn); font-size: 0.92rem; padding: 4px 0; }
+
+.entries .info { min-width: 0; flex: 1; }
+.entries .title { font-weight: 600; overflow-wrap: anywhere; }
+.entries .meta { color: var(--muted); }
+.entries .credit .title { color: var(--warn); }
+.entries .payment .title { color: var(--good); }
+.entries .del {
+  background: none;
+  color: var(--warn);
+  padding: 8px 10px;
+  flex: none;
+  border: 1px solid var(--line);
+}
+
+.totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.totals div {
+  background: #fdf3e7;
+  border-radius: 10px;
+  padding: 10px;
+  text-align: center;
+}
+.totals strong { display: block; font-size: 1.2rem; overflow-wrap: anywhere; }
+.totals span { font-size: 0.8rem; color: var(--muted); }
+
+@media (max-width: 420px) {
+  .wrap { padding: 14px 12px 40px; }
+  .card { padding: 14px; }
+  .row > select { width: 100%; }
+  .row > button { flex: 1 1 100%; }
+}

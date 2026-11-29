@@ -1,0 +1,15 @@
+{
+  "name": "bol-khata",
+  "version": "1.0.0",
+  "description": "Voice-first ledger for small shops in India. Speak a sale, save it to the khata.",
+  "main": "server.js",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/parse.test.js test/commands.test.js"
+  },
+  "license": "MIT"
+}
