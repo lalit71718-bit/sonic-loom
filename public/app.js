@@ -1,39 +1,37 @@
 'use strict';
 
 // Bol Khata, browser side. No build step, no API keys.
-// Voice uses the Web Speech API (Chrome and Edge). Every browser can type the command instead.
+// One tap starts a conversation: the app listens, understands, answers aloud and listens again.
+// Voice uses the Web Speech API (Chrome and Edge). Typing works everywhere.
 
 const $ = (id) => document.getElementById(id);
-const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
-
-const REPLY_LABELS = {
-  udhaar: 'Udhaar added',
-  payment: 'Payment received',
-  balance: 'Balance',
-  total: "Today's total",
-  undo: 'Entry removed',
-  sale: 'Sale',
-  error: 'Something went wrong',
-};
-
-// Small helpers ---------------------------------------------------------------
+const $$ = (selector) => [...document.querySelectorAll(selector)];
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const VIEWS = ['voice', 'today', 'udhaar', 'payments', 'reports'];
+const TITLES = { voice: 'Conversation', today: "Today's sales", udhaar: 'Udhaar', payments: 'Payments', reports: 'Reports' };
 
 const storage = {
   get(key, fallback) {
     try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
   },
   set(key, value) {
-    try { localStorage.setItem(key, value); } catch { /* private mode: keep working without it */ }
+    try { localStorage.setItem(key, value); } catch { /* private mode: keep working */ }
   },
 };
 
 const state = {
   lang: storage.get('bk-lang', 'hi-IN'),
-  recognition: null,   // active SpeechRecognition, if listening
-  pending: null,       // parsed sale waiting in the confirm sheet
-  busy: false,
-  entries: [],
+  session: false,        // conversation is on
+  listening: false,      // microphone open right now
+  speaking: false,       // app is talking
+  busy: false,           // a command is being processed
+  recognition: null,
+  pending: null,         // a sale waiting for "haan" / "nahi" or the buttons
+  days: new Map(),       // date -> { entries, summary } cache, cleared after every change
+  generation: 0,         // bumped on every change, so old answers are not cached
 };
+
+// ---------- small helpers ----------
 
 function el(tag, options = {}, children = []) {
   const node = document.createElement(tag);
@@ -55,8 +53,14 @@ function rupees(value) {
 }
 
 function clock(iso) {
-  if (!iso) return '';
-  return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+  return iso ? new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
+}
+
+function isoDate(daysAgo = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() - daysAgo);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
 async function api(path, options = {}) {
@@ -68,153 +72,251 @@ async function api(path, options = {}) {
       body: options.body ? JSON.stringify(options.body) : undefined,
     });
   } catch {
-    throw new Error('Cannot reach the Bol Khata server. Start it with "docker compose up" or "npm start", then try again.');
+    throw new Error('Cannot reach the Bol Khata server. Start it with "docker compose up" or "npm start".');
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
 
-// Feedback ---------------------------------------------------------------------
+// Data for one day, cached until something changes.
+async function loadDay(date) {
+  if (state.days.has(date)) return state.days.get(date);
+  const generation = state.generation;
+  const data = await api(`/api/entries?date=${date}`);
+  if (generation === state.generation) state.days.set(date, data); // ignore answers from before a change
+  return data;
+}
+
+// Data for the last n days, newest first.
+function loadDays(n) {
+  const dates = Array.from({ length: n }, (_, i) => isoDate(i));
+  return Promise.all(dates.map(async (date) => ({ date, ...(await loadDay(date)) })));
+}
 
 function toast(message, kind = 'info') {
   const node = el('div', { className: `toast ${kind}`, text: message });
   $('toasts').append(node);
-  setTimeout(() => node.remove(), 3800);
+  setTimeout(() => node.remove(), 3600);
 }
 
-function showReply(type, message) {
-  const box = $('reply');
-  box.dataset.type = type;
-  box.replaceChildren(
-    el('strong', { text: REPLY_LABELS[type] || 'Done' }),
-    el('span', { text: message }),
-  );
-  box.hidden = false;
-}
+// ---------- status, speech and the conversation thread ----------
 
-function speak(message) {
-  if (!('speechSynthesis' in window) || !message) return;
-  speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(message);
-  utterance.lang = state.lang;
-  speechSynthesis.speak(utterance);
-}
-
-function setBusy(on) {
-  state.busy = on;
-  $('run').disabled = on;
-}
-
-// Theme and language -----------------------------------------------------------
-
-function applyTheme(theme) {
-  if (theme) document.documentElement.dataset.theme = theme;
-  else delete document.documentElement.dataset.theme;
-}
-
-function currentTheme() {
-  const saved = storage.get('bk-theme', '');
-  if (saved) return saved;
-  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-}
-
-function setLang(lang) {
-  state.lang = lang;
-  storage.set('bk-lang', lang);
-  for (const button of document.querySelectorAll('[data-lang]')) {
-    button.setAttribute('aria-checked', String(button.dataset.lang === lang));
+function setStatus(key, label) {
+  document.body.dataset.state = key;
+  $('status-pill').textContent = label;
+  const on = state.session;
+  for (const button of $$('[data-session-toggle]')) {
+    button.setAttribute('aria-pressed', String(on));
+  }
+  for (const label of $$('[data-session-label]')) {
+    label.textContent = on ? 'End conversation' : 'Start conversation';
+  }
+  for (const button of $$('.big-mic, .tab-mic')) {
+    button.setAttribute('aria-label', on ? 'End conversation' : 'Start conversation');
   }
 }
 
-// Voice ------------------------------------------------------------------------
-
-function setMicUI(listening) {
-  const mic = $('mic');
-  mic.classList.toggle('listening', listening);
-  mic.setAttribute('aria-pressed', String(listening));
-  mic.setAttribute('aria-label', listening ? 'Stop listening' : 'Start voice input');
-  $('mic-label').textContent = listening ? 'Listening… tap to stop' : 'Tap and speak';
+function refreshStatus() {
+  if (!state.session) {
+    if (state.busy) return setStatus('busy', 'Working on it…');
+    if (state.speaking) return setStatus('speaking', 'Speaking…');
+    return setStatus('idle', 'Tap to start');
+  }
+  if (state.speaking) return setStatus('speaking', 'Speaking…');
+  if (state.listening) return setStatus('listening', 'Listening… say your command');
+  if (state.busy) return setStatus('busy', 'Working on it…');
+  if (state.pending) return setStatus('confirm', 'Say "haan" to save, "nahi" to cancel');
+  return setStatus('idle', 'Ready, go ahead');
 }
 
-function startListening() {
-  const recognition = new SpeechRecognitionAPI();
+function addBubble(role, text) {
+  const thread = $('thread');
+  thread.querySelector('.placeholder')?.remove();
+  thread.append(el('div', { className: `bubble ${role}`, text }));
+  thread.scrollTop = thread.scrollHeight;
+}
+
+// Speaks a message and resolves when it has finished (or cannot be spoken).
+let speechId = 0; // lets a late "finished" callback from an older message be ignored
+
+function speak(message) {
+  return new Promise((resolve) => {
+    if (!('speechSynthesis' in window) || !message) return resolve();
+    if (state.recognition) {
+      try { state.recognition.abort(); } catch { /* already stopped */ }
+    }
+    speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(message);
+    utterance.lang = state.lang;
+    const id = ++speechId;
+    let done = false;
+    const finish = () => {
+      if (done || id !== speechId) return resolve();
+      done = true;
+      state.speaking = false;
+      refreshStatus();
+      resolve();
+    };
+    utterance.onend = finish;
+    utterance.onerror = finish;
+    setTimeout(finish, 4000 + message.length * 120); // safety net: some browsers never fire onend
+    state.speaking = true;
+    refreshStatus();
+    speechSynthesis.speak(utterance);
+  });
+}
+
+// ---------- conversation loop ----------
+
+function toggleSession() {
+  if (state.session) endSession();
+  else startSession();
+}
+
+function startSession() {
+  if (!SR) {
+    toast('Voice needs Chrome or Edge. You can still type below.', 'warn');
+    location.hash = '#voice';
+    $('text').focus();
+    return;
+  }
+  state.session = true;
+  location.hash = '#voice';
+  addBubble('assistant', 'Haan, bolo. Sale, udhaar, payment ya balance.');
+  speak('Haan, bolo.').then(() => { if (state.session) listen(); });
+  refreshStatus();
+}
+
+function endSession() {
+  state.session = false;
+  state.pending = null;
+  if (state.recognition) {
+    try { state.recognition.abort(); } catch { /* already stopped */ }
+  }
+  state.recognition = null;   // do not wait for onend: some browsers never send it after an error
+  state.listening = false;
+  if ('speechSynthesis' in window) speechSynthesis.cancel();
+  state.speaking = false;
+  closeConfirm();
+  addBubble('assistant', 'Conversation band kar di. Phir se start karne ke liye tap karo.');
+  refreshStatus();
+}
+
+// Opens the microphone for one utterance. When it ends, the text is handled and the loop continues.
+function listen() {
+  if (!state.session || state.listening || state.speaking || state.busy || !SR) return;
+  const recognition = new SR();
   recognition.lang = state.lang;
   recognition.interimResults = true;
   recognition.continuous = false;
 
+  let heard = '';
   recognition.onresult = (event) => {
-    $('text').value = Array.from(event.results).map((r) => r[0].transcript).join(' ');
+    heard = Array.from(event.results).map((r) => r[0].transcript).join(' ');
+    $('live').textContent = heard;
   };
   recognition.onerror = (event) => {
-    toast(event.error === 'not-allowed'
-      ? 'Microphone is blocked. Allow it in the browser settings, or type the command.'
-      : `Could not hear clearly (${event.error}). Try again or type.`, 'warn');
+    if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+      toast('Microphone is blocked. Allow it in the browser settings, or type below.', 'warn');
+      endSession();
+    }
   };
   recognition.onend = () => {
     state.recognition = null;
-    setMicUI(false);
-    if ($('text').value.trim()) runCommand();
-    else toast('Did not hear anything. Tap the mic and try again.', 'warn');
+    state.listening = false;
+    $('live').textContent = '';
+    const text = heard.trim();
+    if (!state.session) return; // conversation ended while we were listening
+    if (text) handle(text);
+    else setTimeout(listen, 250); // silence: keep listening
+    refreshStatus();
   };
 
   try {
     recognition.start();
-    state.recognition = recognition;
-    setMicUI(true);
   } catch {
-    toast('Voice could not start. Type the command instead.', 'warn');
-  }
-}
-
-function toggleMic() {
-  if (!SpeechRecognitionAPI) {
-    toast('Voice needs Chrome or Edge. Type the command in the box instead.', 'warn');
-    $('text').focus();
     return;
   }
-  if (state.recognition) state.recognition.stop(); // onend then runs the command
-  else startListening();
+  state.recognition = recognition;
+  state.listening = true;
+  refreshStatus();
 }
 
-// Commands ---------------------------------------------------------------------
-
-// Sends a spoken or typed line to the server. A sale opens the confirm sheet;
-// everything else is answered on screen and spoken aloud.
-async function runCommand(textOverride) {
-  if (state.busy) return;
-  const input = $('text');
-  const text = (textOverride ?? input.value).trim();
-  if (!text) {
-    toast('Say or type a sale or command first.', 'warn');
-    input.focus();
+// Handles one utterance, typed or spoken. Always resumes listening if the conversation is still on.
+async function handle(rawText) {
+  const text = rawText.trim();
+  if (!text) return;
+  if (state.busy) {
+    toast('One moment, still working on the last command.', 'warn');
     return;
   }
-  setBusy(true);
+  state.busy = true;
+  refreshStatus();
+  addBubble('user', text);
+  $('text').value = '';
+
   try {
+    // A pending sale can be confirmed by voice.
+    if (state.pending) {
+      const word = text.toLowerCase();
+      if (/\b(haan|ha|han|yes|save|theek|ok|kar do|sahi)\b/.test(word)) {
+        const message = await commitSale();
+        addBubble('assistant', message);
+        await speak(message);
+        return;
+      }
+      if (/\b(nahi|no|cancel|ruko|mat)\b/.test(word)) {
+        closeConfirm();
+        addBubble('assistant', 'Theek hai, cancel kar diya.');
+        await speak('Theek hai, cancel kar diya.');
+        return;
+      }
+      closeConfirm(); // anything else is a new command
+    }
+
     const result = await api('/api/command', { method: 'POST', body: { text } });
     if (result.type === 'sale') {
+      state.pending = result;
       openConfirm(result);
+      const message = saleSentence(result);
+      addBubble('assistant', message);
+      await speak(message);
       return;
     }
-    input.value = '';
-    showReply(result.type, result.message);
-    speak(result.message);
-    await loadToday();
+
+    addBubble('assistant', result.message);
+    dataChanged(); // refresh before speaking, so the screen never waits on the voice
+    await speak(result.message);
   } catch (err) {
-    showReply('error', err.message);
+    addBubble('assistant', err.message);
     toast(err.message, 'error');
+    await speak('Kuch gadbad ho gayi.');
   } finally {
-    setBusy(false);
+    state.busy = false;
+    refreshStatus();
+    if (state.session) listen();
   }
 }
 
-// Confirm sheet -----------------------------------------------------------------
+// Plain-language summary of a parsed sale, read aloud before saving.
+function saleSentence(sale) {
+  const items = sale.items.map((i) => `${i.qty} ${i.name}`).join(', ') || 'koi item nahi';
+  const amount = sale.amount !== null ? `, ${rupees(sale.amount)}` : '';
+  return `Sale: ${items}${amount}. Save karun? Haan bolo ya nahi.`;
+}
+
+// Something changed on the server: forget cached days and redraw the current screen.
+function dataChanged() {
+  state.generation += 1;
+  state.days.clear();
+  renderView(currentView());
+}
+
+// ---------- confirm sheet ----------
 
 function openConfirm(sale) {
-  state.pending = sale;
-  const list = $('sale-items');
-  list.replaceChildren(
+  $('sale-items').replaceChildren(
     ...(sale.items.length
       ? sale.items.map((item) => el('li', {}, [el('span', { text: item.name }), el('strong', { text: `× ${item.qty}` })]))
       : [el('li', { text: 'No items heard. Add a name below or try again.' })]),
@@ -226,253 +328,391 @@ function openConfirm(sale) {
   }
   $('warnings').replaceChildren(...sale.warnings.map((w) => el('li', { text: w })));
   $('confirm-error').hidden = true;
-  $('confirm').showModal();
-  $('customer').focus();
+  if (!$('confirm').open) $('confirm').showModal();
+  refreshStatus();
 }
 
 function closeConfirm() {
   state.pending = null;
-  $('confirm').close();
+  if ($('confirm').open) $('confirm').close();
 }
 
-async function saveSale(event) {
-  event.preventDefault();
-  if (!state.pending) return;
+// Saves the pending sale using whatever is on the confirm sheet. Throws a readable message on problems.
+async function commitSale() {
+  const sale = state.pending;
+  if (!sale) throw new Error('Nothing to save.');
+  const items = sale.items.map((item) => ({ ...item }));
+  if (items.length === 0) throw new Error('Add at least one item before saving.');
 
-  const items = state.pending.items.map((item) => ({ ...item }));
   const customer = $('customer').value.trim();
   const amountValue = $('amount').value.trim();
   const status = document.querySelector('input[name="kind"]:checked')?.value || 'paid';
-  const error = $('confirm-error');
+  if (status === 'credit' && !customer) throw new Error('Udhaar needs a customer name, so the balance can be tracked.');
 
-  if (items.length === 0) {
-    error.textContent = 'Add at least one item before saving.';
-    error.hidden = false;
-    return;
-  }
-  if (status === 'credit' && !customer) {
-    error.textContent = 'Udhaar needs a customer name, so the balance can be tracked.';
-    error.hidden = false;
-    $('customer').focus();
-    return;
-  }
-
-  $('save').disabled = true;
-  try {
-    await api('/api/entries', {
-      method: 'POST',
-      body: {
-        text: state.pending.text,
-        items,
-        amount: amountValue === '' ? null : Number(amountValue),
-        status,
-        ...(customer ? { customer } : {}),
-      },
-    });
-    const message = customer ? `Saved for ${capitalise(customer)}.` : 'Saved in khata.';
-    closeConfirm();
-    $('text').value = '';
-    showReply(status === 'credit' ? 'udhaar' : 'sale', message);
-    speak(message);
-    toast(message, 'good');
-    await loadToday();
-  } catch (err) {
-    error.textContent = err.message;
-    error.hidden = false;
-  } finally {
-    $('save').disabled = false;
-  }
+  await api('/api/entries', {
+    method: 'POST',
+    body: {
+      text: sale.text,
+      items,
+      amount: amountValue === '' ? null : Number(amountValue),
+      status,
+      ...(customer ? { customer } : {}),
+    },
+  });
+  closeConfirm();
+  dataChanged();
+  toast(customer ? `Saved for ${capitalise(customer)}.` : 'Saved in khata.', 'good');
+  return customer ? `${capitalise(customer)} ke khate mein save ho gaya.` : 'Khata mein save ho gaya.';
 }
 
-// Today's khata -----------------------------------------------------------------
+// ---------- feature: Conversation glance ----------
 
-function setListState(kind, message = '') {
-  const box = $('state');
-  box.className = `state ${kind === 'error' ? 'error' : ''}`;
-  box.replaceChildren();
-  if (kind === 'loading') {
-    box.hidden = true;
-    return;
-  }
-  if (kind === 'error') {
-    box.append(el('span', { text: `Today's khata could not be loaded. ${message}` }),
-      el('button', { className: 'btn ghost', text: 'Try again', onClick: loadToday }));
-  } else if (kind === 'empty') {
-    box.append(el('span', { text: 'No entries yet today. Tap the mic and say a sale, or type one above.' }));
-  }
-  box.hidden = kind === 'none';
-}
-
-function renderStats(summary) {
-  $('stats').replaceChildren(
-    statCard(rupees(summary.paid), 'Paid sales', 'good'),
-    statCard(rupees(summary.credit), 'Udhaar given', 'credit'),
-    statCard(rupees(summary.received), 'Payments in', 'pay'),
-    statCard(String(summary.count), 'Sales today', ''),
-  );
-}
-
-function statCard(value, label, tone) {
+function statCard(value, label, tone = '') {
   return el('div', { className: `stat ${tone}` }, [el('strong', { text: value }), el('span', { text: label })]);
 }
 
-// One row of the khata, described in plain words.
-function describeEntry(entry) {
+function summaryCards(summary) {
+  return [
+    statCard(rupees(summary.paid), 'Paid sales', 'good'),
+    statCard(rupees(summary.credit), 'Udhaar given', 'credit'),
+    statCard(rupees(summary.received), 'Payments in', 'pay'),
+    statCard(String(summary.count), 'Sales'),
+  ];
+}
+
+async function renderGlance() {
+  try {
+    const { summary } = await loadDay(isoDate(0));
+    $('glance').replaceChildren(...summaryCards(summary));
+  } catch (err) {
+    $('glance').replaceChildren(el('p', { className: 'empty', text: err.message }));
+  }
+}
+
+// ---------- feature: Today's sales ----------
+
+function rowFor(entry) {
   const who = capitalise(entry.customer);
   const items = (entry.items || []).map((i) => `${i.name} × ${i.qty}`).join(', ');
   if (entry.kind === 'payment') {
     return { kind: 'payment', badge: '₹', title: `${who} paid ${rupees(entry.amount)}`, meta: `Payment · ${clock(entry.createdAt)}`, amount: `+${rupees(entry.amount)}` };
   }
+  const amount = entry.amount !== null ? rupees(entry.amount) : 'No amount';
   if (entry.status === 'credit') {
     return {
-      kind: 'credit', badge: 'UD',
-      title: who ? `Udhaar for ${who}` : 'Udhaar',
-      meta: [items || 'Credit sale', clock(entry.createdAt)].filter(Boolean).join(' · '),
-      amount: entry.amount !== null ? rupees(entry.amount) : 'No amount',
+      kind: 'credit', badge: 'UD', title: who ? `Udhaar for ${who}` : 'Udhaar',
+      meta: [items || 'Credit sale', clock(entry.createdAt)].filter(Boolean).join(' · '), amount,
     };
   }
-  return {
-    kind: 'sale', badge: '✓',
-    title: items || 'Sale',
-    meta: [who, clock(entry.createdAt)].filter(Boolean).join(' · '),
-    amount: entry.amount !== null ? rupees(entry.amount) : 'No amount',
-  };
+  return { kind: 'sale', badge: '✓', title: items || 'Sale', meta: [who, clock(entry.createdAt)].filter(Boolean).join(' · '), amount };
 }
 
-function renderEntries(entries) {
-  const list = $('entries');
-  const newestFirst = [...entries].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-  list.replaceChildren(...newestFirst.map((entry) => {
-    const row = describeEntry(entry);
-    const del = el('button', {
-      className: 'del',
-      text: '🗑',
-      attrs: { type: 'button', 'aria-label': `Delete: ${row.title}` },
-      onClick: () => deleteEntry(entry.id, row.title),
-    });
-    return el('li', { className: `entry ${row.kind}` }, [
-      el('div', { className: 'kind', text: row.badge, attrs: { 'aria-hidden': 'true' } }),
-      el('div', {}, [el('div', { className: 'title', text: row.title }), el('div', { className: 'meta', text: row.meta })]),
-      el('div', { className: 'amount', text: row.amount }),
-      del,
-    ]);
-  }));
-}
-
-// Customers seen today, with a button that asks the server for the all-time balance.
-function renderCustomers(entries) {
-  const byName = new Map();
-  for (const entry of entries) {
-    if (!entry.customer) continue;
-    const key = entry.customer.trim().toLowerCase();
-    const row = byName.get(key) || { name: entry.customer, udhaar: 0, paid: 0 };
-    if (entry.kind === 'payment') row.paid += entry.amount || 0;
-    else if (entry.status === 'credit') row.udhaar += entry.amount || 0;
-    byName.set(key, row);
-  }
-  const block = $('customers-block');
-  block.hidden = byName.size === 0;
-  $('customers').replaceChildren(...[...byName.values()].map((c) => el('li', { className: 'customer' }, [
-    el('div', {}, [
-      el('div', { className: 'who', text: capitalise(c.name) }),
-      el('small', { text: `Udhaar ${rupees(c.udhaar)} · Paid back ${rupees(c.paid)} today` }),
-    ]),
-    el('button', {
-      className: 'btn ghost',
-      text: 'Balance',
-      attrs: { type: 'button', 'aria-label': `Check balance for ${capitalise(c.name)}` },
-      onClick: () => runCommand(`${c.name} ka baaki kitna hai`),
-    }),
-  ])));
+function entryRow(entry, row) {
+  const del = el('button', {
+    className: 'del', text: '🗑',
+    attrs: { type: 'button', 'aria-label': `Delete ${row.title}` },
+    onClick: () => deleteEntry(entry.id, row.title),
+  });
+  return el('li', { className: `row ${row.kind}` }, [
+    el('div', { className: 'badge', text: row.badge, attrs: { 'aria-hidden': 'true' } }),
+    el('div', { className: 'info' }, [el('div', { className: 'title', text: row.title }), el('div', { className: 'meta', text: row.meta })]),
+    el('div', { className: 'amount', text: row.amount }),
+    del,
+  ]);
 }
 
 async function deleteEntry(id, title) {
-  if (!confirm(`Delete "${title}" from today's khata? This cannot be undone.`)) return;
+  if (!confirm(`Delete "${title}"? This cannot be undone.`)) return;
   try {
     await api(`/api/entries/${id}`, { method: 'DELETE' });
-    showReply('undo', 'Entry deleted.');
     toast('Entry deleted.', 'warn');
-    await loadToday();
+    dataChanged();
   } catch (err) {
     toast(err.message, 'error');
   }
 }
 
-async function loadToday() {
-  setListState('loading');
-  $('entries').replaceChildren(...Array.from({ length: 3 }, () => el('li', { className: 'skeleton', attrs: { 'aria-hidden': 'true' } })));
+async function renderToday() {
+  const { entries, summary } = await loadDay(isoDate(0));
+  $('today-stats').replaceChildren(...summaryCards(summary));
+  const sales = entries.filter((e) => e.kind !== 'payment').sort(byNewest);
+  $('today-list').replaceChildren(...sales.map((e) => entryRow(e, rowFor(e))));
+  $('today-empty').hidden = sales.length > 0;
+}
+
+function byNewest(a, b) {
+  return String(b.createdAt).localeCompare(String(a.createdAt));
+}
+
+// ---------- feature: Udhaar ----------
+
+// Every customer seen in the last 30 days, with their live balance from the server.
+async function renderUdhaar() {
+  const days = await loadDays(30);
+  const names = new Map();
+  for (const day of days) {
+    for (const entry of day.entries) {
+      if (!entry.customer) continue;
+      const key = entry.customer.trim().toLowerCase();
+      if (!names.has(key)) names.set(key, entry.customer);
+    }
+  }
+
+  const balances = await Promise.all([...names.values()].map(async (name) => {
+    const result = await api('/api/command', { method: 'POST', body: { text: `${name} ka baaki kitna hai` } });
+    return { name, balance: Number(result.balance) || 0 };
+  }));
+  balances.sort((a, b) => b.balance - a.balance);
+
+  const total = balances.reduce((sum, c) => sum + Math.max(c.balance, 0), 0);
+  $('udhaar-total').textContent = rupees(total);
+  $('udhaar-empty').hidden = balances.length > 0;
+  $('customers').replaceChildren(...balances.map(customerCard));
+}
+
+function customerCard({ name, balance }) {
+  const owes = balance > 0 ? el('div', { className: 'owes', text: rupees(balance) })
+    : el('div', { className: 'owes clear', text: balance < 0 ? `Advance ${rupees(-balance)}` : 'Clear ✓' });
+  const amountInput = el('input', { attrs: { type: 'number', min: '1', step: '1', placeholder: '₹ received', 'aria-label': `Amount received from ${capitalise(name)}` } });
+  const form = el('form', { className: 'pay-form' }, [
+    amountInput,
+    el('button', { className: 'btn primary', text: 'Received', attrs: { type: 'submit' } }),
+  ]);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const amount = Number(amountInput.value);
+    if (!amount || amount < 1) return toast('Enter the amount received.', 'warn');
+    await runAndRefresh(`${name} ne ${amount} diye`);
+  });
+  return el('li', { className: 'customer' }, [
+    el('div', { className: 'top' }, [el('div', { className: 'who', text: capitalise(name) }), el('span', { className: 'muted', text: balance > 0 ? 'owes you' : '' })]),
+    owes,
+    el('div', { className: 'sub', text: balance > 0 ? 'Tap Received after they pay part or all' : 'Nothing to collect' }),
+    form,
+  ]);
+}
+
+// Sends a command typed on a form (not by voice) and refreshes the screen.
+async function runAndRefresh(text) {
   try {
-    const { entries, summary } = await api('/api/entries');
-    state.entries = entries;
-    renderStats(summary);
-    renderCustomers(entries);
-    renderEntries(entries);
-    setListState(entries.length ? 'none' : 'empty');
+    const result = await api('/api/command', { method: 'POST', body: { text } });
+    toast(result.message, result.type === 'undo' ? 'warn' : 'good');
+    dataChanged();
+    speak(result.message);
   } catch (err) {
-    $('entries').replaceChildren();
-    $('stats').replaceChildren();
-    $('customers-block').hidden = true;
-    setListState('error', err.message);
+    toast(err.message, 'error');
   }
 }
 
-// Wiring -----------------------------------------------------------------------
+// ---------- feature: Payments ----------
 
-$('today').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+async function renderPayments() {
+  const days = await loadDays(30);
+  const payments = days.flatMap((d) => d.entries.filter((e) => e.kind === 'payment'))
+    .sort(byNewest);
+  const received = payments.reduce((sum, p) => sum + (p.amount || 0), 0);
+  $('payments-total').textContent = rupees(received);
+  $('payment-list').replaceChildren(...payments.map((p) => entryRow(p, {
+    ...rowFor(p),
+    meta: `${capitalise(p.customer)} · ${p.date} · ${clock(p.createdAt)}`,
+  })));
+  $('payments-empty').hidden = payments.length > 0;
+}
 
-applyTheme(storage.get('bk-theme', ''));
-$('theme').addEventListener('click', () => {
-  const next = currentTheme() === 'dark' ? 'light' : 'dark';
+// ---------- feature: Reports ----------
+
+async function renderReports() {
+  const days = (await loadDays(7)).reverse(); // oldest first for the chart
+  const totals = days.reduce((t, d) => ({
+    paid: t.paid + d.summary.paid,
+    credit: t.credit + d.summary.credit,
+    received: t.received + d.summary.received,
+    count: t.count + d.summary.count,
+  }), { paid: 0, credit: 0, received: 0, count: 0 });
+  $('report-stats').replaceChildren(...summaryCards(totals));
+
+  $('chart').innerHTML = barChart(days);
+
+  const items = new Map();
+  for (const d of days) for (const item of d.summary.items) items.set(item.name, (items.get(item.name) || 0) + item.qty);
+  const top = [...items.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const max = top[0]?.[1] || 1;
+  $('top-items').replaceChildren(...top.map(([name, qty]) => el('li', {}, [
+    el('div', { className: 'bar-top' }, [el('span', { text: capitalise(name) }), el('span', { text: `${qty} sold` })]),
+    el('div', { className: 'track' }, [el('div', { className: 'fill', attrs: { style: `width:${Math.round((qty / max) * 100)}%` } })]),
+  ])));
+  $('items-empty').hidden = top.length > 0;
+}
+
+// Stacked bars (paid + udhaar) with a dot for payments received. Built as SVG text.
+function barChart(days) {
+  const W = 640, H = 260, pad = { l: 44, r: 12, t: 16, b: 34 };
+  const innerW = W - pad.l - pad.r, innerH = H - pad.t - pad.b;
+  const values = days.map((d) => d.summary.paid + d.summary.credit);
+  const received = days.map((d) => d.summary.received);
+  const max = Math.max(1, ...values, ...received);
+  const slot = innerW / Math.max(days.length, 1);
+  const barW = Math.min(44, slot * 0.55);
+  const y = (v) => pad.t + innerH - (v / max) * innerH;
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">`;
+  for (let i = 0; i <= 4; i++) {
+    const value = Math.round((max / 4) * i);
+    const yy = y(value);
+    svg += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${yy}" y2="${yy}" stroke="currentColor" stroke-opacity=".12"/>`;
+    svg += `<text x="${pad.l - 8}" y="${yy + 4}" text-anchor="end" font-size="11" fill="currentColor" fill-opacity=".6">₹${value}</text>`;
+  }
+  days.forEach((d, i) => {
+    const cx = pad.l + slot * i + slot / 2;
+    const paidTop = y(d.summary.paid);
+    const creditTop = y(d.summary.paid + d.summary.credit);
+    const paidHeight = pad.t + innerH - paidTop;
+    const creditHeight = paidTop - creditTop;
+    svg += `<rect x="${cx - barW / 2}" y="${paidTop}" width="${barW}" height="${Math.max(paidHeight, 0)}" rx="6" fill="#1d7a4c"/>`;
+    svg += `<rect x="${cx - barW / 2}" y="${creditTop}" width="${barW}" height="${Math.max(creditHeight, 0)}" rx="6" fill="#b45309"/>`;
+    if (d.summary.received > 0) svg += `<circle cx="${cx}" cy="${y(d.summary.received)}" r="5" fill="#1d4ed8" stroke="#fff" stroke-width="2"/>`;
+    const label = new Date(`${d.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short' });
+    svg += `<text x="${cx}" y="${H - 10}" text-anchor="middle" font-size="12" fill="currentColor" fill-opacity=".75">${label}</text>`;
+  });
+  return `${svg}</svg>`;
+}
+
+// ---------- routing ----------
+
+function currentView() {
+  const view = location.hash.slice(1);
+  return VIEWS.includes(view) ? view : 'voice';
+}
+
+function showView() {
+  const view = currentView();
+  for (const section of $$('[data-view]')) section.hidden = section.dataset.view !== view;
+  for (const link of $$('[data-nav]')) link.setAttribute('aria-current', link.dataset.nav === view ? 'page' : 'false');
+  document.title = `${TITLES[view]} · Bol Khata`;
+  renderView(view);
+}
+
+function renderView(view) {
+  const jobs = {
+    voice: renderGlance,
+    today: renderToday,
+    udhaar: renderUdhaar,
+    payments: renderPayments,
+    reports: renderReports,
+  };
+  const job = jobs[view];
+  if (!job) return;
+  Promise.resolve().then(job).catch((err) => toast(err.message, 'error'));
+}
+
+// ---------- wiring ----------
+
+$('today-label').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+
+function applyTheme(theme) {
+  if (theme) document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+}
+function toggleTheme() {
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  const current = storage.get('bk-theme', '') || (dark ? 'dark' : 'light');
+  const next = current === 'dark' ? 'light' : 'dark';
   storage.set('bk-theme', next);
   applyTheme(next);
-});
-
-setLang(state.lang);
-for (const button of document.querySelectorAll('[data-lang]')) {
-  button.addEventListener('click', () => setLang(button.dataset.lang));
 }
+applyTheme(storage.get('bk-theme', ''));
+$('theme').addEventListener('click', toggleTheme);
+$('theme-mobile').addEventListener('click', toggleTheme);
 
-$('mic').addEventListener('click', toggleMic);
+function setLang(lang) {
+  state.lang = lang;
+  storage.set('bk-lang', lang);
+  for (const button of $$('[data-lang]')) button.setAttribute('aria-checked', String(button.dataset.lang === lang));
+}
+setLang(state.lang);
+for (const button of $$('[data-lang]')) button.addEventListener('click', () => setLang(button.dataset.lang));
+
+for (const button of $$('[data-session-toggle]')) button.addEventListener('click', toggleSession);
+
 $('command-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  runCommand();
+  handle($('text').value);
 });
-$('text').addEventListener('keydown', (event) => {
-  if (event.key === 'Enter' && !event.shiftKey) {
-    event.preventDefault();
-    runCommand();
-  }
-});
-for (const chip of document.querySelectorAll('[data-example]')) {
+for (const chip of $$('[data-example]')) {
   chip.addEventListener('click', () => {
     $('text').value = chip.dataset.example;
     $('text').focus();
   });
 }
-$('refresh').addEventListener('click', loadToday);
+$('clear-thread').addEventListener('click', () => {
+  $('thread').replaceChildren(el('p', { className: 'placeholder', text: 'Conversation saaf kar di. Phir se bolo.' }));
+});
+for (const button of $$('[data-refresh]')) button.addEventListener('click', dataChanged);
 
-$('confirm-form').addEventListener('submit', saveSale);
-$('cancel').addEventListener('click', closeConfirm);
-$('confirm-close').addEventListener('click', closeConfirm);
-$('confirm').addEventListener('cancel', () => { state.pending = null; });
-for (const radio of document.querySelectorAll('input[name="kind"]')) {
-  radio.addEventListener('change', () => {
-    $('confirm-error').hidden = true;
-  });
-}
-
-// "/" jumps to the command box from anywhere on the page.
-document.addEventListener('keydown', (event) => {
-  if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
-  const tag = document.activeElement?.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.querySelector('dialog[open]')) return;
+$('new-udhaar').addEventListener('submit', async (event) => {
   event.preventDefault();
-  $('text').focus();
+  const form = event.currentTarget;
+  const name = form.elements.name.value.trim();
+  const amount = Number(form.elements.amount.value);
+  if (!name || !amount) return;
+  await runAndRefresh(`${name} ko ${amount} udhaar`);
+  form.reset();
+});
+$('new-payment').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const name = form.elements.name.value.trim();
+  const amount = Number(form.elements.amount.value);
+  if (!name || !amount) return;
+  await runAndRefresh(`${name} ne ${amount} diye`);
+  form.reset();
 });
 
-if (!SpeechRecognitionAPI) {
-  $('mic').setAttribute('aria-label', 'Voice not available in this browser');
-  $('mic-label').textContent = 'Voice needs Chrome or Edge. Type below.';
-}
+$('confirm-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  $('save').disabled = true;
+  try {
+    const message = await commitSale();
+    addBubble('assistant', message);
+    speak(message);
+  } catch (err) {
+    $('confirm-error').textContent = err.message;
+    $('confirm-error').hidden = false;
+  } finally {
+    $('save').disabled = false;
+  }
+});
+$('cancel').addEventListener('click', () => {
+  closeConfirm();
+  addBubble('assistant', 'Cancel kar diya.');
+  refreshStatus();
+});
+$('confirm-close').addEventListener('click', () => { closeConfirm(); refreshStatus(); });
+$('confirm').addEventListener('cancel', () => { state.pending = null; refreshStatus(); });
 
-loadToday();
+// Keyboard: Space starts or ends the conversation, "/" jumps to the typed command box.
+document.addEventListener('keydown', (event) => {
+  if (event.metaKey || event.ctrlKey || event.altKey) return;
+  const tag = document.activeElement?.tagName;
+  const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  if (typing || document.querySelector('dialog[open]')) return;
+  if (event.key === ' ') {
+    event.preventDefault();
+    toggleSession();
+  } else if (event.key === '/') {
+    event.preventDefault();
+    location.hash = '#voice';
+    $('text').focus();
+  }
+});
+
+window.addEventListener('hashchange', showView);
+
+if (!SR) {
+  $('status-pill').textContent = 'Voice needs Chrome or Edge. Type below.';
+}
+if (!$('thread').children.length) {
+  $('thread').append(el('p', { className: 'placeholder', text: 'Tap Start conversation, then just talk. Or type a command below.' }));
+}
+refreshStatus();
+showView();
