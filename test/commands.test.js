@@ -64,3 +64,16 @@ test('describeEntry gives a short spoken label', () => {
   assert.equal(describeEntry({ kind: 'payment', customer: 'ramesh', amount: 100 }), 'ramesh se ₹100 payment');
   assert.equal(describeEntry({ status: 'paid', amount: 30, items: [{ name: 'chai', qty: 3 }] }), '3 chai (₹30)');
 });
+
+test('Devanagari Hindi: udhaar, payment and balance are understood', () => {
+  assert.deepEqual(parseCommand('रमेश को 200 उधार'), { type: 'udhaar', customer: 'रमेश', amount: 200 });
+  assert.deepEqual(parseCommand('रमेश ने 50 दिए'), { type: 'payment', customer: 'रमेश', amount: 50 });
+  assert.deepEqual(parseCommand('रमेश का बाकी कितना है'), { type: 'balance', customer: 'रमेश' });
+});
+
+test('Devanagari Hindi sale with Devanagari digits fills items and amount', () => {
+  const c = parseCommand('तीन चाय, दो समोसा, १५० रुपये');
+  assert.equal(c.type, 'sale');
+  assert.equal(c.amount, 150);
+  assert.deepEqual(c.items, [{ name: 'चाय', qty: 3 }, { name: 'समोसा', qty: 2 }]);
+});
