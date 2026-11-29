@@ -7,12 +7,14 @@ const crypto = require('crypto');
 const { parseSale, summarize } = require('./lib/parse');
 const { parseCommand } = require('./lib/commands');
 const { balanceFor, lastEntryOn, describeEntry, capitalise } = require('./lib/ledger');
+const { speechEnabled, transcribe } = require('./lib/transcribe');
 
 const PORT = Number(process.env.PORT) || 3001;
 const HOST = '0.0.0.0';
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'entries.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MAX_BODY_BYTES = 100 * 1024;
+const MAX_AUDIO_BYTES = 2 * 1024 * 1024; // about 1 minute of compressed speech
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -48,6 +50,25 @@ function todayISO() {
 function send(res, status, body, type = 'application/json; charset=utf-8') {
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+}
+
+// Reads raw audio bytes (not JSON), with a size limit.
+function readAudio(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > MAX_AUDIO_BYTES) {
+        reject(new Error('Audio is too long. Speak a shorter command.'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
 }
 
 function readBody(req) {
@@ -172,6 +193,23 @@ async function handleApi(req, res, url) {
     const date = searchParams.get('date') || todayISO();
     const day = entries.filter((e) => e.date === date);
     return send(res, 200, { date, entries: day, summary: summarize(day) });
+  }
+
+  // Which voice engine the browser should use: the server (multilingual) or its own built-in voice.
+  if (req.method === 'GET' && pathname === '/api/speech-status') {
+    return send(res, 200, { engine: speechEnabled() ? 'server' : 'browser' });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/transcribe') {
+    if (!speechEnabled()) return send(res, 503, { error: 'Server speech is not set up.' });
+    const audio = await readAudio(req);
+    if (audio.length === 0) return send(res, 400, { error: 'No audio received.' });
+    try {
+      const result = await transcribe(audio, req.headers['content-type'] || 'audio/webm');
+      return send(res, 200, result);
+    } catch (err) {
+      return send(res, 502, { error: err.message });
+    }
   }
 
   if (req.method === 'POST' && pathname === '/api/parse') {

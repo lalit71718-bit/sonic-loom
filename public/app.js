@@ -38,7 +38,8 @@ const storage = {
 const state = {
   // One listening language for everyone: it understands Hindi words written in English letters
   // (Hinglish, how the commands are spoken) as well as English. The browser cannot switch languages by itself.
-  lang: 'en-IN',
+  lang: 'en-IN',         // the browser's own voice (used when the server engine is not set up)
+  engine: 'browser',     // 'server' (multilingual, via /api/transcribe) or 'browser'
   session: false,        // conversation is on
   listening: false,      // microphone open right now
   speaking: false,       // app is talking
@@ -194,7 +195,7 @@ function toggleSession() {
 }
 
 function startSession() {
-  if (!SR) {
+  if (!SR && state.engine !== 'server') {
     toast('Voice needs Chrome or Edge. You can still type below.', 'warn');
     location.hash = '#voice';
     $('text').focus();
@@ -224,7 +225,9 @@ function endSession() {
 
 // Opens the microphone for one utterance. When it ends, the text is handled and the loop continues.
 function listen() {
-  if (!state.session || state.listening || state.speaking || state.busy || !SR) return;
+  if (!state.session || state.listening || state.speaking || state.busy) return;
+  if (state.engine === 'server') return listenServer();
+  if (!SR) return;
   const recognition = new SR();
   recognition.lang = state.lang;
   recognition.interimResults = true;
@@ -258,6 +261,113 @@ function listen() {
     return;
   }
   state.recognition = recognition;
+  state.listening = true;
+  refreshStatus();
+}
+
+// Server engine (multilingual): records one phrase, stops after a short silence, and sends it to /api/transcribe.
+// The server detects the language (Hindi, English, and others), so the shopkeeper never picks one.
+function pickRecordingType() {
+  if (!window.MediaRecorder) return '';
+  return ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
+}
+
+async function listenServer() {
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch {
+    toast('Microphone is blocked. Allow it in the browser settings, or type below.', 'warn');
+    endSession();
+    return;
+  }
+
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const audioCtx = new AudioCtx();
+  const analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 512;
+  audioCtx.createMediaStreamSource(stream).connect(analyser);
+  const samples = new Uint8Array(analyser.fftSize);
+
+  const type = pickRecordingType();
+  const recorder = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+  const chunks = [];
+  recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+
+  const SPEECH_LEVEL = 0.02;   // loudness that counts as speech
+  const SILENCE_MS = 1100;     // a pause this long ends the phrase
+  const WAIT_MS = 8000;        // give up waiting for speech after this long
+  const MAX_MS = 15000;        // longest phrase we send
+  const startedAt = performance.now();
+  let heardSpeech = false;
+  let lastSpeechAt = startedAt;
+  let timer = null;
+
+  const stopRecording = () => {
+    clearInterval(timer);
+    if (recorder.state !== 'inactive') recorder.stop();
+  };
+
+  recorder.onstop = async () => {
+    stream.getTracks().forEach((track) => track.stop());
+    audioCtx.close();
+    state.recognition = null;
+    state.listening = false;
+    refreshStatus();
+
+    if (!heardSpeech || !state.session) {
+      if (state.session) setTimeout(listen, 200);
+      return;
+    }
+
+    state.busy = true;
+    refreshStatus();
+    try {
+      const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+      const res = await fetch('/api/transcribe', {
+        method: 'POST',
+        headers: { 'Content-Type': blob.type },
+        body: blob,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Could not understand that. Please try again.');
+      state.busy = false;
+      if (data.text) {
+        handle(data.text); // handle() resumes listening when it is done
+        return;
+      }
+      toast('Did not catch that. Please say it again.', 'warn');
+    } catch (err) {
+      toast(err.message, 'warn');
+    }
+    state.busy = false;
+    refreshStatus();
+    if (state.session) setTimeout(listen, 300);
+  };
+
+  // Keeps a handle so that speak() and endSession() can stop the recording.
+  state.recognition = { abort: () => { heardSpeech = false; stopRecording(); } };
+
+  timer = setInterval(() => {
+    analyser.getByteTimeDomainData(samples);
+    let sum = 0;
+    for (const sample of samples) {
+      const value = (sample - 128) / 128;
+      sum += value * value;
+    }
+    const level = Math.sqrt(sum / samples.length);
+    const now = performance.now();
+    if (level > SPEECH_LEVEL) {
+      heardSpeech = true;
+      lastSpeechAt = now;
+    }
+    const quietFor = now - lastSpeechAt;
+    if ((heardSpeech && quietFor > SILENCE_MS) || (!heardSpeech && now - startedAt > WAIT_MS) || now - startedAt > MAX_MS) {
+      stopRecording();
+    }
+  }, 100);
+
+  recorder.start();
   state.listening = true;
   refreshStatus();
 }
@@ -839,9 +949,16 @@ document.addEventListener('keydown', (event) => {
 
 window.addEventListener('hashchange', showView);
 
-if (!SR) {
-  $('status-pill').textContent = 'Voice needs Chrome or Edge. Type below.';
-}
+// Ask the server which voice engine to use. If it can't be reached, use the browser's voice.
+api('/api/speech-status')
+  .then((status) => { state.engine = status.engine; })
+  .catch(() => { state.engine = 'browser'; })
+  .finally(() => {
+    if (state.engine !== 'server' && !SR) {
+      $('status-pill').textContent = 'Voice needs Chrome or Edge. Type below.';
+    }
+  });
+
 if (!$('thread').children.length) {
   $('thread').append(el('p', { className: 'placeholder', text: 'Tap Start conversation, then just talk. Or type a command below.' }));
 }

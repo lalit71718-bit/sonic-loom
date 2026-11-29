@@ -40,6 +40,15 @@ Open https://sonic-loom.onrender.com in **Chrome or Edge**. Other browsers can t
 
 You can also type commands in the box at the bottom of the Conversation page and press Enter.
 
+### Speech languages
+
+The app listens in any language you speak, including Hindi, English and other Indian languages, without a language setting.
+
+- **With a Groq key** (recommended): the server sends your phrase to Groq's Whisper model, which detects the language itself. Get a free key at https://console.groq.com and add it as the `GROQ_API_KEY` environment variable (see section 2 and section 4).
+- **Without a key:** the app uses the browser's built-in voice. It listens in Indian English, which understands Hindi words written in English letters (Hinglish), but pure Hindi script is less accurate.
+
+The app runs either way. The key is never stored in the code or the repo.
+
 ### Voice commands
 
 | Say | Result |
@@ -98,6 +107,18 @@ npm start
 
 Stop the server with **Ctrl + C**.
 
+### Turn on multilingual speech (optional, free)
+
+1. Create a free key at https://console.groq.com (API Keys).
+2. Set it for the window you run the app from, then start the app:
+
+```powershell
+$env:GROQ_API_KEY = "paste-your-key-here"
+npm start
+```
+
+Without this step the app still works, using the browser's voice. Do not put the key in the code or commit it.
+
 ---
 
 ## 3. Run it with Docker
@@ -122,6 +143,8 @@ The repo includes `render.yaml`, which Render reads as a Blueprint.
 4. Wait for the status to show **Live**, then open the link at the top of the page.
 
 Render gives the service the name in `render.yaml` (`sonic-loom`). If that name is taken, change `name:` in `render.yaml` before you apply.
+
+To turn on multilingual speech on Render, open your service, go to **Environment**, add `GROQ_API_KEY` with your free Groq key, and save. Render restarts the service. The key is stored only on Render, never in the repo.
 
 Notes for the free plan:
 - It sleeps after about 15 minutes without visits, and the first load after that takes 30 to 60 seconds.
