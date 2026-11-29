@@ -36,7 +36,9 @@ const storage = {
 };
 
 const state = {
-  lang: storage.get('bk-lang', 'hi-IN'),
+  // One listening language for everyone: it understands Hindi words written in English letters
+  // (Hinglish, how the commands are spoken) as well as English. The browser cannot switch languages by itself.
+  lang: 'en-IN',
   session: false,        // conversation is on
   listening: false,      // microphone open right now
   speaking: false,       // app is talking
@@ -761,13 +763,6 @@ applyTheme(storage.get('bk-theme', ''));
 $('theme').addEventListener('click', toggleTheme);
 $('theme-mobile').addEventListener('click', toggleTheme);
 
-function setLang(lang) {
-  state.lang = lang;
-  storage.set('bk-lang', lang);
-  for (const button of $$('[data-lang]')) button.setAttribute('aria-checked', String(button.dataset.lang === lang));
-}
-setLang(state.lang);
-for (const button of $$('[data-lang]')) button.addEventListener('click', () => setLang(button.dataset.lang));
 
 for (const button of $$('[data-session-toggle]')) button.addEventListener('click', toggleSession);
 

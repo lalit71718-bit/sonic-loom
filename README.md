@@ -33,8 +33,7 @@ Examples:
 
 Open https://sonic-loom.onrender.com in **Chrome or Edge**. Other browsers can type commands but cannot use voice.
 
-1. Pick **हिन्दी** or **English** in the Conversation page.
-2. Press **Start conversation** (the yellow button in the sidebar, or the centre button on a phone, or the Space key).
+1. Press **Start conversation** (the yellow button in the sidebar, or the centre button on a phone, or the Space key).
 3. Speak a command. The app answers on screen and out loud, then listens again.
 4. For a sale, say **"haan"** to save or **"nahi"** to cancel. You can also use the buttons on the confirm sheet.
 5. Press **Start conversation** again (or Space) to end the conversation.
