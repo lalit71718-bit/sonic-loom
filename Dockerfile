@@ -7,8 +7,8 @@ COPY package.json ./
 COPY . .
 
 ENV NODE_ENV=production \
-    PORT=3000
+    PORT=3001
 
-EXPOSE 3000
+EXPOSE 3001
 
 CMD ["node", "server.js"]

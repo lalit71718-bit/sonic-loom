@@ -12,7 +12,7 @@ Example: "teen chai, do samosa, 150 rupaye" becomes 3 chai, 2 samosa, amount ₹
 docker compose up
 ```
 
-Then open http://localhost:3000
+Then open http://localhost:3001
 
 No API keys are needed. The app starts without a `.env` file.
 
@@ -24,7 +24,7 @@ Requires Node.js 18 or newer.
 npm start
 ```
 
-Then open http://localhost:3000
+Then open http://localhost:3001
 
 ## Using voice
 

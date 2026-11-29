@@ -8,7 +8,7 @@ const { parseSale, summarize } = require('./lib/parse');
 const { parseCommand } = require('./lib/commands');
 const { balanceFor, lastEntryOn, describeEntry, capitalise } = require('./lib/ledger');
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 3001;
 const HOST = '0.0.0.0';
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data', 'entries.json');
 const PUBLIC_DIR = path.join(__dirname, 'public');
