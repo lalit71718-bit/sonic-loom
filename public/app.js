@@ -7,8 +7,24 @@
 const $ = (id) => document.getElementById(id);
 const $$ = (selector) => [...document.querySelectorAll(selector)];
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-const VIEWS = ['voice', 'today', 'udhaar', 'payments', 'reports'];
-const TITLES = { voice: 'Conversation', today: "Today's sales", udhaar: 'Udhaar', payments: 'Payments', reports: 'Reports' };
+// The app's features. Bol Khata is the first one and holds its own sections.
+// Add the other features to this list; each one gets its own page automatically.
+const FEATURES = [
+  {
+    id: 'bolkhata', name: 'Bol Khata', icon: '📒',
+    children: [
+      { view: 'voice', name: 'Conversation', icon: '🎙️' },
+      { view: 'today', name: "Today's sales", icon: '🧾' },
+      { view: 'udhaar', name: 'Udhaar', icon: '📒' },
+      { view: 'payments', name: 'Payments', icon: '💸' },
+      { view: 'reports', name: 'Reports', icon: '📊' },
+    ],
+  },
+  // Placeholders for the other features. Rename them to the real feature names.
+  ...Array.from({ length: 14 }, (_, i) => ({ id: `f-${i + 2}`, name: `Feature ${i + 2}`, icon: '✨', children: [] })),
+];
+const BOL_VIEWS = FEATURES[0].children.map((c) => c.view);
+const expanded = new Set(['bolkhata']); // which features are open in the sidebar
 
 const storage = {
   get(key, fallback) {
@@ -579,17 +595,75 @@ function barChart(days) {
 
 // ---------- routing ----------
 
+// Current screen: a Bol Khata section ("voice", "today", ...) or "feature" for the other features.
+function route() {
+  const hash = location.hash.slice(1);
+  const other = FEATURES.find((f) => f.id === hash && f.children.length === 0);
+  if (other) return { view: 'feature', feature: other };
+  const view = BOL_VIEWS.includes(hash) ? hash : 'voice';
+  return { view, feature: FEATURES[0] };
+}
+
 function currentView() {
-  const view = location.hash.slice(1);
-  return VIEWS.includes(view) ? view : 'voice';
+  return route().view;
+}
+
+function viewName(view) {
+  return FEATURES[0].children.find((c) => c.view === view)?.name || 'Bol Khata';
 }
 
 function showView() {
-  const view = currentView();
-  for (const section of $$('[data-view]')) section.hidden = section.dataset.view !== view;
-  for (const link of $$('[data-nav]')) link.setAttribute('aria-current', link.dataset.nav === view ? 'page' : 'false');
-  document.title = `${TITLES[view]} · Bol Khata`;
-  renderView(view);
+  const r = route();
+  for (const section of $$('[data-view]')) section.hidden = section.dataset.view !== r.view;
+  for (const link of $$('[data-nav]')) link.setAttribute('aria-current', link.dataset.nav === r.view ? 'page' : 'false');
+  if (r.feature.children.length) expanded.add(r.feature.id); // opening a section opens its feature
+  renderNav(r);
+  closeMenu();
+  document.title = `${r.view === 'feature' ? r.feature.name : viewName(r.view)} · Bol Khata`;
+  renderView(r.view);
+}
+
+// Sidebar: Bol Khata expands to its sections; the other features sit below it.
+function renderNav(r) {
+  $('feature-nav').replaceChildren(...FEATURES.map((feature) => {
+    const active = r.feature.id === feature.id;
+    if (feature.children.length === 0) {
+      return el('a', {
+        className: `feature-link${active ? ' active' : ''}`,
+        attrs: { href: `#${feature.id}` },
+      }, [el('span', { className: 'nav-ico', text: feature.icon, attrs: { 'aria-hidden': 'true' } }), el('span', { text: feature.name })]);
+    }
+    const open = expanded.has(feature.id);
+    const header = el('button', {
+      className: `feature-btn${active ? ' active' : ''}`,
+      attrs: { type: 'button', 'aria-expanded': String(open) },
+      onClick: () => {
+        if (open) expanded.delete(feature.id);
+        else expanded.add(feature.id);
+        if (!active) location.hash = `#${feature.children[0].view}`;
+        else renderNav(route());
+      },
+    }, [
+      el('span', { className: 'nav-ico', text: feature.icon, attrs: { 'aria-hidden': 'true' } }),
+      el('span', { className: 'grow', text: feature.name }),
+      el('span', { className: 'caret', text: open ? '▾' : '▸', attrs: { 'aria-hidden': 'true' } }),
+    ]);
+    const items = open ? el('div', { className: 'sub-nav' }, feature.children.map((child) => el('a', {
+      className: `sub-link${r.view === child.view ? ' active' : ''}`,
+      attrs: { href: `#${child.view}` },
+    }, [el('span', { className: 'nav-ico small', text: child.icon, attrs: { 'aria-hidden': 'true' } }), el('span', { text: child.name })]))) : null;
+    return el('div', { className: 'feature-group' }, items ? [header, items] : [header]);
+  }));
+}
+
+function renderFeature(feature) {
+  $('feature-page').replaceChildren(
+    el('p', { className: 'eyebrow', text: 'Feature' }),
+    el('h1', { text: feature.name }),
+    el('div', { className: 'card coming' }, [
+      el('p', { className: 'lede', text: 'This feature is ready for its own section. Tell me what it should do and it will be built here.' }),
+    ]),
+  );
 }
 
 function renderView(view) {
@@ -599,11 +673,19 @@ function renderView(view) {
     udhaar: renderUdhaar,
     payments: renderPayments,
     reports: renderReports,
+    feature: () => renderFeature(route().feature),
   };
   const job = jobs[view];
   if (!job) return;
   Promise.resolve().then(job).catch((err) => toast(err.message, 'error'));
 }
+
+// Phone: the sidebar opens as a drawer from the menu button.
+function closeMenu() {
+  document.body.classList.remove('menu-open');
+}
+$('menu-btn').addEventListener('click', () => document.body.classList.toggle('menu-open'));
+$('scrim').addEventListener('click', closeMenu);
 
 // ---------- wiring ----------
 

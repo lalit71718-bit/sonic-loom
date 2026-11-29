@@ -14,7 +14,7 @@
 
   <div class="app">
     <!-- Desktop sidebar -->
-    <aside class="sidebar" aria-label="Main">
+    <aside class="sidebar" id="sidebar" aria-label="Main">
       <div class="brand">
         <span class="logo" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
@@ -30,13 +30,8 @@
         <span data-session-label>Start conversation</span>
       </button>
 
-      <nav class="nav" aria-label="Sections">
-        <a href="#voice" data-nav="voice"><span class="nav-ico" aria-hidden="true">🎙️</span>Conversation</a>
-        <a href="#today" data-nav="today"><span class="nav-ico" aria-hidden="true">🧾</span>Today's sales</a>
-        <a href="#udhaar" data-nav="udhaar"><span class="nav-ico" aria-hidden="true">📒</span>Udhaar</a>
-        <a href="#payments" data-nav="payments"><span class="nav-ico" aria-hidden="true">💸</span>Payments</a>
-        <a href="#reports" data-nav="reports"><span class="nav-ico" aria-hidden="true">📊</span>Reports</a>
-      </nav>
+      <p class="nav-label">Features</p>
+      <nav class="nav" id="feature-nav" aria-label="Features"></nav>
 
       <div class="sidebar-foot">
         <span id="today-label" class="muted"></span>
@@ -53,7 +48,10 @@
           </span>
           <strong>Bol Khata</strong>
         </div>
-        <button id="theme-mobile" class="icon-btn" type="button" aria-label="Switch light or dark theme">◐</button>
+        <div class="mobile-actions">
+          <button id="theme-mobile" class="icon-btn" type="button" aria-label="Switch light or dark theme">◐</button>
+          <button id="menu-btn" class="icon-btn" type="button" aria-label="Open features menu" aria-controls="sidebar">☰</button>
+        </div>
       </header>
 
       <main id="main" tabindex="-1">
@@ -215,6 +213,11 @@
           </div>
         </section>
 
+        <!-- Other features: each one gets its own page from the FEATURES list in app.js -->
+        <section class="view" data-view="feature" hidden>
+          <div id="feature-page"></div>
+        </section>
+
       </main>
 
       <!-- Phone tab bar; the centre button starts the conversation -->
@@ -265,6 +268,7 @@
     </form>
   </dialog>
 
+  <div id="scrim" class="scrim" aria-hidden="true"></div>
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
   <script src="/app.js"></script>
