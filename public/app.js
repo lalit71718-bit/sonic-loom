@@ -158,6 +158,14 @@ function addBubble(role, text) {
 }
 
 // Speaks a message and resolves when it has finished (or cannot be spoken).
+// Makes the spoken reply sound polite and calm. The text on screen is not changed.
+// Questions and the sale confirmation are spoken as they are, because the answer is expected next.
+function calmSpeech(message) {
+  const text = String(message || '').trim();
+  if (!text || text.includes('?') || /^(haan|ji|sale:)/i.test(text)) return text;
+  return `Ji. ${text} Dhanyavaad.`;
+}
+
 let speechId = 0; // lets a late "finished" callback from an older message be ignored
 
 function speak(message) {
@@ -167,8 +175,9 @@ function speak(message) {
       try { state.recognition.abort(); } catch { /* already stopped */ }
     }
     speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(message);
+    const utterance = new SpeechSynthesisUtterance(calmSpeech(message));
     utterance.lang = state.lang;
+    utterance.rate = 0.9; // a little slower feels calmer and easier to follow
     const id = ++speechId;
     let done = false;
     const finish = () => {
@@ -231,12 +240,21 @@ function listen() {
   const recognition = new SR();
   recognition.lang = state.lang;
   recognition.interimResults = true;
-  recognition.continuous = false;
+  recognition.continuous = true; // keep listening through pauses; we decide when the phrase is over
+
+  // The phrase ends only after a real pause, not at the first short silence.
+  const PAUSE_MS = 2000;
+  let quietTimer = null;
+  const armQuietTimer = () => {
+    clearTimeout(quietTimer);
+    quietTimer = setTimeout(() => { try { recognition.stop(); } catch { /* already stopped */ } }, PAUSE_MS);
+  };
 
   let heard = '';
   recognition.onresult = (event) => {
     heard = Array.from(event.results).map((r) => r[0].transcript).join(' ');
     $('live').textContent = heard;
+    armQuietTimer();
   };
   recognition.onerror = (event) => {
     if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
@@ -245,6 +263,7 @@ function listen() {
     }
   };
   recognition.onend = () => {
+    clearTimeout(quietTimer);
     state.recognition = null;
     state.listening = false;
     $('live').textContent = '';
