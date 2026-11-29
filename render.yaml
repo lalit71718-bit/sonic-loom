@@ -1,0 +1,9 @@
+# Render Blueprint: lets Render set up this app from the repo in a few clicks.
+# Uses the existing Dockerfile. Render sets PORT itself, and server.js reads it.
+# No API keys are needed.
+services:
+  - type: web
+    name: sonic-loom
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
