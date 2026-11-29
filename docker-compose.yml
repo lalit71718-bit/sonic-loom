@@ -8,6 +8,7 @@ services:
       - DATA_FILE=/app/data/entries.json
       # Optional multilingual speech. Set GROQ_API_KEY in your shell or a .env file, or leave it empty.
       - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
     volumes:
       - ./data:/app/data
     restart: unless-stopped

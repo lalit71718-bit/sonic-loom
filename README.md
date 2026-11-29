@@ -45,6 +45,7 @@ You can also type commands in the box at the bottom of the Conversation page and
 The app listens in any language you speak, including Hindi, English and other Indian languages, without a language setting.
 
 - **With a Groq key** (recommended): the server sends your phrase to Groq's Whisper model, which detects the language itself. Get a free key at https://console.groq.com and add it as the `GROQ_API_KEY` environment variable (see section 2 and section 4).
+- **Backup provider:** if the Groq free limit is reached, the app uses Google Gemini instead. Add a free key from https://aistudio.google.com as the `GEMINI_API_KEY` variable.
 - **Without a key:** the app uses the browser's built-in voice. It listens in Indian English, which understands Hindi words written in English letters (Hinglish), but pure Hindi script is less accurate.
 
 The app runs either way. The key is never stored in the code or the repo.
