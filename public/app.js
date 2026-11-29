@@ -1,37 +1,62 @@
 'use strict';
 
-// Browser side of Bol Khata. Voice uses the Web Speech API (Chrome and Edge).
-// No API key is needed anywhere. Browsers without speech input can type the sale.
+// Bol Khata, browser side. No build step, no API keys.
+// Voice uses the Web Speech API (Chrome and Edge). Every browser can type the command instead.
 
 const $ = (id) => document.getElementById(id);
 const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
-const MIC_IDLE = '🎤 Tap and speak';
-const MIC_LISTENING = '● Listening… tap to stop';
 
-let pending = null;   // a parsed sale waiting for confirmation
-let recognition = null;
+const REPLY_LABELS = {
+  udhaar: 'Udhaar added',
+  payment: 'Payment received',
+  balance: 'Balance',
+  total: "Today's total",
+  undo: 'Entry removed',
+  sale: 'Sale',
+  error: 'Something went wrong',
+};
 
-function setStatus(message) {
-  $('status').textContent = message;
-}
+// Small helpers ---------------------------------------------------------------
 
-// The reply to a spoken or typed command, shown big so it is easy to read.
-function showReply(message) {
-  const reply = $('reply');
-  reply.textContent = message;
-  reply.hidden = !message;
-}
+const storage = {
+  get(key, fallback) {
+    try { return localStorage.getItem(key) ?? fallback; } catch { return fallback; }
+  },
+  set(key, value) {
+    try { localStorage.setItem(key, value); } catch { /* private mode: keep working without it */ }
+  },
+};
 
-function el(tag, text, className) {
+const state = {
+  lang: storage.get('bk-lang', 'hi-IN'),
+  recognition: null,   // active SpeechRecognition, if listening
+  pending: null,       // parsed sale waiting in the confirm sheet
+  busy: false,
+  entries: [],
+};
+
+function el(tag, options = {}, children = []) {
   const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  if (className) node.className = className;
+  if (options.text !== undefined) node.textContent = options.text;
+  if (options.className) node.className = options.className;
+  if (options.attrs) for (const [k, v] of Object.entries(options.attrs)) node.setAttribute(k, v);
+  if (options.onClick) node.addEventListener('click', options.onClick);
+  node.append(...children);
   return node;
 }
 
 function capitalise(name) {
   const clean = String(name || '').trim();
   return clean ? clean[0].toUpperCase() + clean.slice(1) : '';
+}
+
+function rupees(value) {
+  return `₹${Number(value || 0).toLocaleString('en-IN')}`;
+}
+
+function clock(iso) {
+  if (!iso) return '';
+  return new Date(iso).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
 }
 
 async function api(path, options = {}) {
@@ -43,31 +68,78 @@ async function api(path, options = {}) {
       body: options.body ? JSON.stringify(options.body) : undefined,
     });
   } catch {
-    throw new Error('Cannot reach the Bol Khata server. Start it with "docker compose up" or "npm start", then reload.');
+    throw new Error('Cannot reach the Bol Khata server. Start it with "docker compose up" or "npm start", then try again.');
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
 
+// Feedback ---------------------------------------------------------------------
+
+function toast(message, kind = 'info') {
+  const node = el('div', { className: `toast ${kind}`, text: message });
+  $('toasts').append(node);
+  setTimeout(() => node.remove(), 3800);
+}
+
+function showReply(type, message) {
+  const box = $('reply');
+  box.dataset.type = type;
+  box.replaceChildren(
+    el('strong', { text: REPLY_LABELS[type] || 'Done' }),
+    el('span', { text: message }),
+  );
+  box.hidden = false;
+}
+
 function speak(message) {
   if (!('speechSynthesis' in window) || !message) return;
   speechSynthesis.cancel();
   const utterance = new SpeechSynthesisUtterance(message);
-  utterance.lang = $('lang').value;
+  utterance.lang = state.lang;
   speechSynthesis.speak(utterance);
 }
 
-// ---------- voice input ----------
+function setBusy(on) {
+  state.busy = on;
+  $('run').disabled = on;
+}
 
-function setListening(on) {
-  $('mic').classList.toggle('listening', on);
-  $('mic').textContent = on ? MIC_LISTENING : MIC_IDLE;
+// Theme and language -----------------------------------------------------------
+
+function applyTheme(theme) {
+  if (theme) document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+}
+
+function currentTheme() {
+  const saved = storage.get('bk-theme', '');
+  if (saved) return saved;
+  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function setLang(lang) {
+  state.lang = lang;
+  storage.set('bk-lang', lang);
+  for (const button of document.querySelectorAll('[data-lang]')) {
+    button.setAttribute('aria-checked', String(button.dataset.lang === lang));
+  }
+}
+
+// Voice ------------------------------------------------------------------------
+
+function setMicUI(listening) {
+  const mic = $('mic');
+  mic.classList.toggle('listening', listening);
+  mic.setAttribute('aria-pressed', String(listening));
+  mic.setAttribute('aria-label', listening ? 'Stop listening' : 'Start voice input');
+  $('mic-label').textContent = listening ? 'Listening… tap to stop' : 'Tap and speak';
 }
 
 function startListening() {
-  recognition = new SpeechRecognitionAPI();
-  recognition.lang = $('lang').value;
+  const recognition = new SpeechRecognitionAPI();
+  recognition.lang = state.lang;
   recognition.interimResults = true;
   recognition.continuous = false;
 
@@ -75,100 +147,122 @@ function startListening() {
     $('text').value = Array.from(event.results).map((r) => r[0].transcript).join(' ');
   };
   recognition.onerror = (event) => {
-    setStatus(event.error === 'not-allowed'
-      ? 'Microphone permission was blocked. Allow it in the browser settings, or type the sale below.'
-      : `Could not hear clearly (${event.error}). Try again or type.`);
+    toast(event.error === 'not-allowed'
+      ? 'Microphone is blocked. Allow it in the browser settings, or type the command.'
+      : `Could not hear clearly (${event.error}). Try again or type.`, 'warn');
   };
   recognition.onend = () => {
-    recognition = null;
-    setListening(false);
-    if ($('text').value.trim()) runText();
-    else setStatus('Did not hear anything. Tap and try again.');
+    state.recognition = null;
+    setMicUI(false);
+    if ($('text').value.trim()) runCommand();
+    else toast('Did not hear anything. Tap the mic and try again.', 'warn');
   };
 
-  recognition.start();
-  setListening(true);
-  setStatus('Speak now. Example: "do chai, ek samosa, 30 rupaye".');
+  try {
+    recognition.start();
+    state.recognition = recognition;
+    setMicUI(true);
+  } catch {
+    toast('Voice could not start. Type the command instead.', 'warn');
+  }
 }
 
 function toggleMic() {
   if (!SpeechRecognitionAPI) {
-    setStatus('Voice is not supported in this browser. Type the command below instead.');
+    toast('Voice needs Chrome or Edge. Type the command in the box instead.', 'warn');
+    $('text').focus();
     return;
   }
-  if (recognition) recognition.stop(); // onend then runs the command
+  if (state.recognition) state.recognition.stop(); // onend then runs the command
   else startListening();
 }
 
-// ---------- running a command or confirming a sale ----------
+// Commands ---------------------------------------------------------------------
 
-// Sends what was said or typed to /api/command. A plain sale comes back for confirmation;
+// Sends a spoken or typed line to the server. A sale opens the confirm sheet;
 // everything else is answered on screen and spoken aloud.
-async function runText() {
-  const text = $('text').value.trim();
+async function runCommand(textOverride) {
+  if (state.busy) return;
+  const input = $('text');
+  const text = (textOverride ?? input.value).trim();
   if (!text) {
-    setStatus('Say or type a sale or command first.');
+    toast('Say or type a sale or command first.', 'warn');
+    input.focus();
     return;
   }
+  setBusy(true);
   try {
     const result = await api('/api/command', { method: 'POST', body: { text } });
     if (result.type === 'sale') {
-      pending = result;
-      showReply('');
-      renderPreview();
-      setStatus(pending.understood ? 'Check the sale, then save it.' : 'I did not catch an item. Please check.');
+      openConfirm(result);
       return;
     }
-    $('text').value = '';
-    showReply(result.message);
-    setStatus('');
+    input.value = '';
+    showReply(result.type, result.message);
     speak(result.message);
     await loadToday();
   } catch (err) {
-    setStatus(err.message);
+    showReply('error', err.message);
+    toast(err.message, 'error');
+  } finally {
+    setBusy(false);
   }
 }
 
-function renderPreview() {
-  const list = $('items');
-  list.replaceChildren();
-  for (const item of pending.items) {
-    const li = el('li');
-    li.append(el('span', item.name), el('strong', `× ${item.qty}`));
-    list.append(li);
-  }
-  if (pending.items.length === 0) list.append(el('li', 'No items yet. Add one by speaking or typing.'));
+// Confirm sheet -----------------------------------------------------------------
 
+function openConfirm(sale) {
+  state.pending = sale;
+  const list = $('sale-items');
+  list.replaceChildren(
+    ...(sale.items.length
+      ? sale.items.map((item) => el('li', {}, [el('span', { text: item.name }), el('strong', { text: `× ${item.qty}` })]))
+      : [el('li', { text: 'No items heard. Add a name below or try again.' })]),
+  );
   $('customer').value = '';
-  $('amount').value = pending.amount ?? '';
-  $('status-select').value = pending.status;
-
-  const warnings = $('warnings');
-  warnings.replaceChildren(...pending.warnings.map((w) => el('li', w)));
-  $('preview').hidden = false;
-  $('preview').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('amount').value = sale.amount ?? '';
+  for (const radio of document.querySelectorAll('input[name="kind"]')) {
+    radio.checked = radio.value === sale.status;
+  }
+  $('warnings').replaceChildren(...sale.warnings.map((w) => el('li', { text: w })));
+  $('confirm-error').hidden = true;
+  $('confirm').showModal();
+  $('customer').focus();
 }
 
-async function save() {
-  if (!pending) return;
-  const items = pending.items.map((item) => ({ ...item }));
-  if (items.length === 0) {
-    setStatus('Add at least one item before saving.');
-    return;
-  }
-  const amountValue = $('amount').value.trim();
+function closeConfirm() {
+  state.pending = null;
+  $('confirm').close();
+}
+
+async function saveSale(event) {
+  event.preventDefault();
+  if (!state.pending) return;
+
+  const items = state.pending.items.map((item) => ({ ...item }));
   const customer = $('customer').value.trim();
-  const status = $('status-select').value;
-  if (status === 'credit' && !customer) {
-    setStatus('Udhaar needs a customer name, so the balance can be tracked. Add it or change the type to Paid.');
+  const amountValue = $('amount').value.trim();
+  const status = document.querySelector('input[name="kind"]:checked')?.value || 'paid';
+  const error = $('confirm-error');
+
+  if (items.length === 0) {
+    error.textContent = 'Add at least one item before saving.';
+    error.hidden = false;
     return;
   }
+  if (status === 'credit' && !customer) {
+    error.textContent = 'Udhaar needs a customer name, so the balance can be tracked.';
+    error.hidden = false;
+    $('customer').focus();
+    return;
+  }
+
   $('save').disabled = true;
   try {
     await api('/api/entries', {
       method: 'POST',
       body: {
-        text: pending.text,
+        text: state.pending.text,
         items,
         amount: amountValue === '' ? null : Number(amountValue),
         status,
@@ -176,125 +270,209 @@ async function save() {
       },
     });
     const message = customer ? `Saved for ${capitalise(customer)}.` : 'Saved in khata.';
+    closeConfirm();
+    $('text').value = '';
+    showReply(status === 'credit' ? 'udhaar' : 'sale', message);
     speak(message);
-    setStatus('');
-    showReply(message);
-    resetInput();
+    toast(message, 'good');
     await loadToday();
   } catch (err) {
-    setStatus(err.message);
+    error.textContent = err.message;
+    error.hidden = false;
   } finally {
     $('save').disabled = false;
   }
 }
 
-function resetInput() {
-  pending = null;
-  $('text').value = '';
-  $('preview').hidden = true;
-}
+// Today's khata -----------------------------------------------------------------
 
-// ---------- today's khata ----------
-
-async function deleteEntry(id) {
-  try {
-    await api(`/api/entries/${id}`, { method: 'DELETE' });
-    showReply('Entry deleted.');
-    await loadToday();
-  } catch (err) {
-    setStatus(err.message);
+function setListState(kind, message = '') {
+  const box = $('state');
+  box.className = `state ${kind === 'error' ? 'error' : ''}`;
+  box.replaceChildren();
+  if (kind === 'loading') {
+    box.hidden = true;
+    return;
   }
+  if (kind === 'error') {
+    box.append(el('span', { text: `Today's khata could not be loaded. ${message}` }),
+      el('button', { className: 'btn ghost', text: 'Try again', onClick: loadToday }));
+  } else if (kind === 'empty') {
+    box.append(el('span', { text: 'No entries yet today. Tap the mic and say a sale, or type one above.' }));
+  }
+  box.hidden = kind === 'none';
 }
 
-// Words and colour for one row of the khata.
-function describeRow(entry) {
+function renderStats(summary) {
+  $('stats').replaceChildren(
+    statCard(rupees(summary.paid), 'Paid sales', 'good'),
+    statCard(rupees(summary.credit), 'Udhaar given', 'credit'),
+    statCard(rupees(summary.received), 'Payments in', 'pay'),
+    statCard(String(summary.count), 'Sales today', ''),
+  );
+}
+
+function statCard(value, label, tone) {
+  return el('div', { className: `stat ${tone}` }, [el('strong', { text: value }), el('span', { text: label })]);
+}
+
+// One row of the khata, described in plain words.
+function describeEntry(entry) {
   const who = capitalise(entry.customer);
   const items = (entry.items || []).map((i) => `${i.name} × ${i.qty}`).join(', ');
-
   if (entry.kind === 'payment') {
-    return { title: `${who} paid ₹${entry.amount}`, meta: 'Payment received', cls: 'payment' };
+    return { kind: 'payment', badge: '₹', title: `${who} paid ${rupees(entry.amount)}`, meta: `Payment · ${clock(entry.createdAt)}`, amount: `+${rupees(entry.amount)}` };
   }
-  const amount = entry.amount !== null ? `₹${entry.amount}` : 'no amount';
   if (entry.status === 'credit') {
-    const title = who ? `Udhaar for ${who}: ${amount}` : `Udhaar: ${amount}`;
-    return { title, meta: items || 'Credit sale', cls: 'credit' };
+    return {
+      kind: 'credit', badge: 'UD',
+      title: who ? `Udhaar for ${who}` : 'Udhaar',
+      meta: [items || 'Credit sale', clock(entry.createdAt)].filter(Boolean).join(' · '),
+      amount: entry.amount !== null ? rupees(entry.amount) : 'No amount',
+    };
   }
-  const title = items || 'Sale';
-  const meta = who ? `${who} · ${amount}` : amount;
-  return { title, meta, cls: 'paid' };
+  return {
+    kind: 'sale', badge: '✓',
+    title: items || 'Sale',
+    meta: [who, clock(entry.createdAt)].filter(Boolean).join(' · '),
+    amount: entry.amount !== null ? rupees(entry.amount) : 'No amount',
+  };
+}
+
+function renderEntries(entries) {
+  const list = $('entries');
+  const newestFirst = [...entries].sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  list.replaceChildren(...newestFirst.map((entry) => {
+    const row = describeEntry(entry);
+    const del = el('button', {
+      className: 'del',
+      text: '🗑',
+      attrs: { type: 'button', 'aria-label': `Delete: ${row.title}` },
+      onClick: () => deleteEntry(entry.id, row.title),
+    });
+    return el('li', { className: `entry ${row.kind}` }, [
+      el('div', { className: 'kind', text: row.badge, attrs: { 'aria-hidden': 'true' } }),
+      el('div', {}, [el('div', { className: 'title', text: row.title }), el('div', { className: 'meta', text: row.meta })]),
+      el('div', { className: 'amount', text: row.amount }),
+      del,
+    ]);
+  }));
+}
+
+// Customers seen today, with a button that asks the server for the all-time balance.
+function renderCustomers(entries) {
+  const byName = new Map();
+  for (const entry of entries) {
+    if (!entry.customer) continue;
+    const key = entry.customer.trim().toLowerCase();
+    const row = byName.get(key) || { name: entry.customer, udhaar: 0, paid: 0 };
+    if (entry.kind === 'payment') row.paid += entry.amount || 0;
+    else if (entry.status === 'credit') row.udhaar += entry.amount || 0;
+    byName.set(key, row);
+  }
+  const block = $('customers-block');
+  block.hidden = byName.size === 0;
+  $('customers').replaceChildren(...[...byName.values()].map((c) => el('li', { className: 'customer' }, [
+    el('div', {}, [
+      el('div', { className: 'who', text: capitalise(c.name) }),
+      el('small', { text: `Udhaar ${rupees(c.udhaar)} · Paid back ${rupees(c.paid)} today` }),
+    ]),
+    el('button', {
+      className: 'btn ghost',
+      text: 'Balance',
+      attrs: { type: 'button', 'aria-label': `Check balance for ${capitalise(c.name)}` },
+      onClick: () => runCommand(`${c.name} ka baaki kitna hai`),
+    }),
+  ])));
+}
+
+async function deleteEntry(id, title) {
+  if (!confirm(`Delete "${title}" from today's khata? This cannot be undone.`)) return;
+  try {
+    await api(`/api/entries/${id}`, { method: 'DELETE' });
+    showReply('undo', 'Entry deleted.');
+    toast('Entry deleted.', 'warn');
+    await loadToday();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 }
 
 async function loadToday() {
+  setListState('loading');
+  $('entries').replaceChildren(...Array.from({ length: 3 }, () => el('li', { className: 'skeleton', attrs: { 'aria-hidden': 'true' } })));
   try {
     const { entries, summary } = await api('/api/entries');
-
-    $('totals').replaceChildren(
-      statBox(`₹${summary.paid}`, 'Paid sales'),
-      statBox(`₹${summary.credit}`, 'Udhaar given'),
-      statBox(`₹${summary.received}`, 'Payments in'),
-      statBox(String(summary.count), 'Sales'),
-    );
-
-    const list = $('entries');
-    list.replaceChildren();
-    for (const entry of entries) {
-      const row = describeRow(entry);
-      const li = el('li', undefined, row.cls);
-      const info = el('div', undefined, 'info');
-      info.append(el('div', row.title, 'title'), el('small', row.meta, 'meta'));
-      const del = el('button', 'Delete', 'del');
-      del.type = 'button';
-      del.setAttribute('aria-label', `Delete entry: ${row.title}`);
-      del.addEventListener('click', () => deleteEntry(entry.id));
-      li.append(info, del);
-      list.append(li);
-    }
-
-    const empty = $('empty');
-    empty.textContent = 'No entries yet today. Tap the mic and say a sale, or type one above.';
-    empty.hidden = entries.length > 0;
+    state.entries = entries;
+    renderStats(summary);
+    renderCustomers(entries);
+    renderEntries(entries);
+    setListState(entries.length ? 'none' : 'empty');
   } catch (err) {
     $('entries').replaceChildren();
-    const empty = $('empty');
-    empty.textContent = `Today's khata could not be loaded. ${err.message}`;
-    empty.hidden = false;
+    $('stats').replaceChildren();
+    $('customers-block').hidden = true;
+    setListState('error', err.message);
   }
 }
 
-function statBox(value, label) {
-  const box = el('div');
-  box.append(el('strong', value), el('span', label));
-  return box;
-}
+// Wiring -----------------------------------------------------------------------
 
-// ---------- wiring ----------
+$('today').textContent = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 
-if (!SpeechRecognitionAPI) {
-  $('mic').textContent = 'Voice not available here. Type below.';
-  $('mic').disabled = true;
-  setStatus('Voice input needs Chrome or Edge. You can still type the command below.');
-}
-if (!('speechSynthesis' in window)) {
-  setStatus('Spoken replies are not available in this browser; results are shown on screen.');
+applyTheme(storage.get('bk-theme', ''));
+$('theme').addEventListener('click', () => {
+  const next = currentTheme() === 'dark' ? 'light' : 'dark';
+  storage.set('bk-theme', next);
+  applyTheme(next);
+});
+
+setLang(state.lang);
+for (const button of document.querySelectorAll('[data-lang]')) {
+  button.addEventListener('click', () => setLang(button.dataset.lang));
 }
 
 $('mic').addEventListener('click', toggleMic);
-$('run').addEventListener('click', runText);
-$('save').addEventListener('click', save);
-$('cancel').addEventListener('click', () => {
-  resetInput();
-  setStatus('Cancelled.');
+$('command-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  runCommand();
 });
-$('text').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault();
-    runText();
+$('text').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    runCommand();
   }
 });
-$('status-select').addEventListener('change', () => {
-  if ($('status-select').value === 'credit' && !$('customer').value.trim()) {
-    setStatus('Udhaar works best with a customer name. Add it below.');
-  }
+for (const chip of document.querySelectorAll('[data-example]')) {
+  chip.addEventListener('click', () => {
+    $('text').value = chip.dataset.example;
+    $('text').focus();
+  });
+}
+$('refresh').addEventListener('click', loadToday);
+
+$('confirm-form').addEventListener('submit', saveSale);
+$('cancel').addEventListener('click', closeConfirm);
+$('confirm-close').addEventListener('click', closeConfirm);
+$('confirm').addEventListener('cancel', () => { state.pending = null; });
+for (const radio of document.querySelectorAll('input[name="kind"]')) {
+  radio.addEventListener('change', () => {
+    $('confirm-error').hidden = true;
+  });
+}
+
+// "/" jumps to the command box from anywhere on the page.
+document.addEventListener('keydown', (event) => {
+  if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+  const tag = document.activeElement?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.querySelector('dialog[open]')) return;
+  event.preventDefault();
+  $('text').focus();
 });
+
+if (!SpeechRecognitionAPI) {
+  $('mic').setAttribute('aria-label', 'Voice not available in this browser');
+  $('mic-label').textContent = 'Voice needs Chrome or Edge. Type below.';
+}
 
 loadToday();

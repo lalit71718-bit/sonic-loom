@@ -2,67 +2,129 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Bol Khata: voice ledger for small shops</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#e8702a" />
+  <meta name="description" content="Bol Khata: speak a sale, udhaar or payment and it goes straight into your khata. Built for small shops in India." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <title>Bol Khata · Voice ledger for small shops</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <main class="wrap">
-    <header>
-      <h1>Bol Khata</h1>
-      <p class="tag">Speak a sale. We write it in your khata.</p>
-    </header>
+  <a class="skip-link" href="#main">Skip to content</a>
 
-    <section class="card">
-      <div class="row">
-        <select id="lang" aria-label="Speaking language">
-          <option value="hi-IN">Hindi (हिन्दी)</option>
-          <option value="en-IN">English (India)</option>
-        </select>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
+      </span>
+      <div>
+        <h1>Bol Khata</h1>
+        <p class="tagline">Speak a sale. It goes in your khata.</p>
       </div>
-      <button id="mic" class="mic" type="button">🎤 Tap and speak</button>
-      <p id="status" class="status" role="status"></p>
-      <p id="reply" class="reply" role="status" hidden></p>
+    </div>
+    <div class="topbar-actions">
+      <span id="today" class="date-chip"></span>
+      <button id="theme" class="icon-btn" type="button" aria-label="Switch light or dark theme" title="Switch theme">
+        <span aria-hidden="true">◐</span>
+      </button>
+    </div>
+  </header>
 
-      <label for="text">What you heard (or type it here)</label>
-      <textarea id="text" rows="2" placeholder='Try: "teen chai, do samosa, 150 rupaye" or "Ramesh ko 200 udhaar"'></textarea>
-      <div class="row">
-        <button id="run" type="button" class="secondary">Send</button>
+  <main id="main" class="layout">
+    <!-- Voice and command panel -->
+    <section class="card voice" aria-labelledby="voice-title">
+      <div class="card-head">
+        <h2 id="voice-title">Speak or type</h2>
+        <div class="segmented" role="radiogroup" aria-label="Speaking language">
+          <button type="button" role="radio" aria-checked="true" data-lang="hi-IN">हिन्दी</button>
+          <button type="button" role="radio" aria-checked="false" data-lang="en-IN">English</button>
+        </div>
       </div>
-      <p class="hint">Examples: "Ramesh ko 200 udhaar", "Ramesh ne 50 diye", "Ramesh ka baaki kitna hai", "aaj kitna becha", "last wali cancel karo"</p>
+
+      <div class="mic-zone">
+        <button id="mic" class="mic" type="button" aria-pressed="false" aria-label="Start voice input">
+          <svg viewBox="0 0 24 24" width="40" height="40" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
+        </button>
+        <p id="mic-label" class="mic-label">Tap and speak</p>
+      </div>
+
+      <form id="command-form" class="command">
+        <label for="text" class="sr-only">Sale or command</label>
+        <textarea id="text" rows="2" placeholder='Try "teen chai, do samosa, 150 rupaye"'></textarea>
+        <button id="run" class="btn primary" type="submit">Send</button>
+      </form>
+
+      <div class="chips" aria-label="Example commands">
+        <button type="button" class="chip" data-example="Ramesh ko 200 udhaar">Udhaar</button>
+        <button type="button" class="chip" data-example="Ramesh ne 50 diye">Payment</button>
+        <button type="button" class="chip" data-example="Ramesh ka baaki kitna hai">Balance</button>
+        <button type="button" class="chip" data-example="aaj kitna becha">Today's total</button>
+        <button type="button" class="chip" data-example="last wali cancel karo">Undo last</button>
+      </div>
+
+      <div id="reply" class="reply" role="status" hidden></div>
     </section>
 
-    <section class="card" id="preview" hidden>
-      <h2>Confirm this sale</h2>
-      <ul id="items" class="items"></ul>
+    <!-- Today's khata -->
+    <section class="card khata" aria-labelledby="khata-title">
+      <div class="card-head">
+        <h2 id="khata-title">Today's khata</h2>
+        <button id="refresh" class="btn ghost" type="button">Refresh</button>
+      </div>
+
+      <div id="stats" class="stats" aria-live="polite"></div>
+
+      <div id="customers-block" hidden>
+        <h3 class="section-title">Customers today</h3>
+        <ul id="customers" class="customers"></ul>
+      </div>
+
+      <h3 class="section-title">Entries</h3>
+      <div id="state" class="state" hidden></div>
+      <ul id="entries" class="entries"></ul>
+    </section>
+  </main>
+
+  <!-- Confirm a sale before saving it -->
+  <dialog id="confirm" class="sheet" aria-labelledby="confirm-title">
+    <form id="confirm-form" method="dialog" class="sheet-body">
+      <div class="card-head">
+        <h2 id="confirm-title">Confirm this sale</h2>
+        <button type="button" class="icon-btn" id="confirm-close" aria-label="Close">✕</button>
+      </div>
+
+      <ul id="sale-items" class="sale-items"></ul>
+
       <div class="fields">
-        <label>Customer name (optional)
+        <label>Customer name <span class="muted">(needed for udhaar)</span>
           <input id="customer" type="text" maxlength="40" placeholder="e.g. Ramesh" autocomplete="off" />
         </label>
         <label>Amount ₹
           <input id="amount" type="number" min="0" step="1" inputmode="numeric" />
         </label>
-        <label>Type
-          <select id="status-select">
-            <option value="paid">Paid</option>
-            <option value="credit">Udhaar (credit)</option>
-          </select>
-        </label>
+        <fieldset class="kind">
+          <legend>Payment type</legend>
+          <label class="radio"><input type="radio" name="kind" value="paid" /> Paid</label>
+          <label class="radio"><input type="radio" name="kind" value="credit" /> Udhaar</label>
+        </fieldset>
       </div>
-      <ul id="warnings" class="warnings"></ul>
-      <div class="row">
-        <button id="save" type="button">Save to khata</button>
-        <button id="cancel" type="button" class="secondary">Cancel</button>
-      </div>
-    </section>
 
-    <section class="card">
-      <h2>Today's khata</h2>
-      <div id="totals" class="totals"></div>
-      <ul id="entries" class="entries"></ul>
-      <p id="empty" class="muted" hidden></p>
-    </section>
-  </main>
+      <ul id="warnings" class="warnings"></ul>
+      <p id="confirm-error" class="form-error" role="alert" hidden></p>
+
+      <div class="sheet-actions">
+        <button id="cancel" class="btn ghost" type="button">Cancel</button>
+        <button id="save" class="btn primary" type="submit">Save to khata</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+
+  <footer class="footer">
+    <p>Runs with no API keys and no .env file. Entries are saved on the server that runs this app.</p>
+  </footer>
+
   <script src="/app.js"></script>
 </body>
 </html>
