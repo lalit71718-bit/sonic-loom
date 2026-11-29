@@ -1,102 +1,263 @@
 # Bol Khata: speak a sale, save it to the khata
 
-A voice-first ledger for small shops and street vendors in India (Livelihoods and small business theme).
+A voice-first ledger for small shops and street vendors in India.
 The shopkeeper starts a conversation with one tap, says a sale, udhaar, payment or balance in Hindi or English,
 and the app writes it in the khata and answers aloud.
 
+**Live app:** https://sonic-loom.onrender.com
+
 Examples:
 
-- "teen chai, do samosa, 150 rupaye" becomes 3 chai, 2 samosa, amount ₹150. The app reads it back and asks "Save karun?". Say "haan" to save or "nahi" to cancel.
+- "teen chai, do samosa, 150 rupaye" becomes 3 chai, 2 samosa, ₹150. The app reads it back and asks "Save karun?". Say "haan" to save or "nahi" to cancel.
 - "Ramesh ko 200 udhaar" records ₹200 credit for Ramesh.
 - "Ramesh ne 50 diye" records a ₹50 payment from Ramesh.
 - "Ramesh ka baaki kitna hai" tells Ramesh's balance.
 
-## Run with Docker (one command)
+---
 
-```
-docker compose up
-```
+## Contents
 
-Then open http://localhost:3001
+1. [Use the app](#1-use-the-app)
+2. [Run it on your computer](#2-run-it-on-your-computer)
+3. [Run it with Docker](#3-run-it-with-docker)
+4. [Deploy your own copy on Render](#4-deploy-your-own-copy-on-render)
+5. [Fork it and make changes](#5-fork-it-and-make-changes)
+6. [Project layout](#6-project-layout)
+7. [Tests](#7-tests)
+8. [API](#8-api)
+9. [Limits](#9-limits)
 
-## Run without Docker
+---
 
-Requires Node.js 18 or newer.
+## 1. Use the app
 
-```
-npm start
-```
+Open https://sonic-loom.onrender.com in **Chrome or Edge**. Other browsers can type commands but cannot use voice.
 
-Then open http://localhost:3001
+1. Pick **हिन्दी** or **English** in the Conversation page.
+2. Press **Start conversation** (the yellow button in the sidebar, or the centre button on a phone, or the Space key).
+3. Speak a command. The app answers on screen and out loud, then listens again.
+4. For a sale, say **"haan"** to save or **"nahi"** to cancel. You can also use the buttons on the confirm sheet.
+5. Press **Start conversation** again (or Space) to end the conversation.
 
-No API keys are needed. The app starts without a `.env` file. Set `PORT` only if you want a different port.
+You can also type commands in the box at the bottom of the Conversation page and press Enter.
 
-## The app
-
-The sidebar lists the features. **Bol Khata** expands to its sections; the other features sit below it as placeholders, ready to be built.
-
-| Section | What it does |
-| --- | --- |
-| Conversation | Start the conversation with one tap (or press Space). The chat shows every command and reply. |
-| Today's sales | Every sale today, filterable by All, Paid or Udhaar. Entries can be deleted. |
-| Udhaar | Customers from the last 30 days with their live balance. Record a payment or add udhaar from the form. |
-| Payments | Payments received in the last 30 days, with a total. |
-| Reports | The last 7 days as a bar chart, totals, and the top-selling items. |
-
-The top bar has a search box (press `/` to focus it; it filters the page you are on) and a bell that shows how many udhaar sales were given today.
-
-## Voice commands
+### Voice commands
 
 | Say | Result |
 | --- | --- |
-| "teen chai, do samosa, 150 rupaye" | A sale. Confirm with "haan" or "nahi", or with the buttons. |
-| "Ramesh ko 200 udhaar" | Udhaar for Ramesh. |
-| "Ramesh ne 50 diye" | Payment from Ramesh. |
-| "Ramesh ka baaki kitna hai" | Ramesh's balance. |
-| "aaj kitna becha" | Today's total. |
-| "last wali cancel karo" | Removes the last entry of today. |
+| "teen chai, do samosa, 150 rupaye" | A sale, to confirm |
+| "Ramesh ko 200 udhaar" | Udhaar for Ramesh |
+| "Ramesh ne 50 diye" | Payment from Ramesh |
+| "Ramesh ka baaki kitna hai" | Ramesh's balance |
+| "aaj kitna becha" | Today's total |
+| "last wali cancel karo" | Removes the last entry of today |
 
-Voice uses the browser's speech recognition. Use Chrome or Edge on desktop or Android, and allow microphone access when the browser asks. Choose Hindi or English before you start. Every browser can type the command instead.
+### The sections
 
-## Tests
+The sidebar lists the features. **Bol Khata** expands to its sections. Features 2 to 15 are placeholders for future features.
+
+| Section | What it does |
+| --- | --- |
+| Conversation | Voice and typed commands, with a chat log |
+| Today's sales | Every sale today, filter by All, Paid or Udhaar, delete entries |
+| Udhaar | Customers from the last 30 days with live balances. Record a payment or add udhaar from their cards |
+| Payments | Payments from the last 30 days, with a total |
+| Reports | The last 7 days as a chart, totals and top-selling items |
+
+### Shortcuts and controls
+
+- **`/`** focuses the search box at the top. Search filters the page you are on. Press Escape to clear it.
+- **Space** starts or ends the conversation (when you are not typing).
+- The **bell** at the top shows how many udhaar sales were given today. Click it to open Udhaar.
+- The **◐** button switches between light and dark theme.
+
+### Tips
+
+- Allow microphone access when the browser asks.
+- The app may take 30 to 60 seconds to wake up after it has been idle, because it runs on Render's free plan.
+- Entries are stored on the server. On the free plan they can reset when the server restarts.
+
+---
+
+## 2. Run it on your computer
+
+You need **Node.js 18 or newer** (<https://nodejs.org>). No API keys and no `.env` file are needed.
+
+```powershell
+cd "path\to\sonic-loom"
+npm start
+```
+
+Then open **http://localhost:3001**.
+
+To use another port, set `PORT` first. In PowerShell:
+
+```powershell
+$env:PORT = "4000"
+npm start
+```
+
+Stop the server with **Ctrl + C**.
+
+---
+
+## 3. Run it with Docker
+
+Install Docker Desktop, then from the project folder run:
+
+```powershell
+docker compose up
+```
+
+Open **http://localhost:3001**. Entries are kept in the `data` folder on your computer.
+
+---
+
+## 4. Deploy your own copy on Render
+
+The repo includes `render.yaml`, which Render reads as a Blueprint.
+
+1. Sign up at https://dashboard.render.com with GitHub.
+2. Click **New → Blueprint**.
+3. Choose your copy of the repo and click **Apply**.
+4. Wait for the status to show **Live**, then open the link at the top of the page.
+
+Render gives the service the name in `render.yaml` (`sonic-loom`). If that name is taken, change `name:` in `render.yaml` before you apply.
+
+Notes for the free plan:
+- It sleeps after about 15 minutes without visits, and the first load after that takes 30 to 60 seconds.
+- Entries reset when the service restarts. For permanent storage, use a paid plan with a disk, or a host with volumes.
+
+---
+
+## 5. Fork it and make changes
+
+Use this when you want your own version of the app, or want to propose a change.
+
+### Step 1: Fork on GitHub
+
+On https://github.com/lalit71718-bit/sonic-loom, click **Fork**. You now have a copy under your own account.
+
+### Step 2: Clone your fork
+
+Install Git (<https://git-scm.com>) and run:
+
+```powershell
+git clone https://github.com/YOUR-USERNAME/sonic-loom.git
+cd sonic-loom
+npm test
+npm start
+```
+
+Replace `YOUR-USERNAME` with your GitHub username. `npm test` should show 16 passing tests. Then open http://localhost:3001 and check that the app runs.
+
+### Step 3: Create a branch for your change
+
+Keep your change on its own branch so `main` stays clean:
+
+```powershell
+git checkout -b my-change
+```
+
+Use a short name that describes the change, such as `add-udhaar-reminder`.
+
+### Step 4: Make your change
+
+Edit the files (see the project layout below). Then check it:
+
+```powershell
+npm test
+npm start
+```
+
+Try the change in the browser, and test it with the voice or typed commands it affects.
+
+### Step 5: Commit and push
+
+```powershell
+git add -A
+git commit -m "Describe what you changed"
+git push -u origin my-change
+```
+
+### Step 6: Open a pull request
+
+On your fork's page, GitHub shows a **Compare & pull request** button for the branch you pushed. Click it, describe what changed and why, and submit.
+
+### Step 7: Deploy your fork (optional)
+
+Follow section 4 with your fork, and you get your own live link.
+
+### Where to change things
+
+| To change | Edit |
+| --- | --- |
+| Look and layout (colours, sidebar, cards, phone layout) | `public/styles.css` |
+| Screen structure (sections, top bar, forms) | `public/index.html` |
+| Behaviour (voice loop, confirm sheet, features, search) | `public/app.js` |
+| Feature list in the sidebar | The `FEATURES` list at the top of `public/app.js` |
+| How sales are understood (numbers, udhaar words) | `lib/parse.js` |
+| Voice command rules (udhaar, payment, balance, total, undo) | `lib/commands.js` |
+| Balances and descriptions | `lib/ledger.js` |
+| Server, storage and validation | `server.js` |
+| Tests | `test/` |
+
+After you change a rule in `lib/`, add or update a test in `test/` so the behaviour stays covered.
+
+---
+
+## 6. Project layout
 
 ```
+sonic-loom/
+├── public/            the web app (HTML, CSS, JavaScript; no build step)
+│   ├── index.html
+│   ├── app.js
+│   ├── styles.css
+│   └── favicon.svg
+├── lib/               rules for the commands and sales
+│   ├── parse.js       sale parser (Hindi and English numbers, rupees, udhaar)
+│   ├── commands.js    command rules (udhaar, payment, balance, total, undo)
+│   └── ledger.js      balances, last entry, descriptions
+├── test/              automated tests
+├── server.js          HTTP server, JSON storage, validation
+├── Dockerfile         container setup
+├── docker-compose.yml runs the container locally
+├── render.yaml        Render Blueprint for deploying
+└── package.json       npm scripts (start, test)
+```
+
+Saved entries go to `data/entries.json`. That folder is git-ignored, so your data never goes into the repo.
+
+---
+
+## 7. Tests
+
+```powershell
 npm test
 ```
 
-## API
+All tests should pass before you open a pull request.
+
+---
+
+## 8. API
 
 | Method and path | Purpose |
 | --- | --- |
-| `GET /api/health` | Server check |
+| `GET /api/health` | Checks the server is running |
 | `GET /api/entries?date=YYYY-MM-DD` | Entries and totals for a day (default: today) |
 | `POST /api/entries` | Save a confirmed sale or udhaar entry |
 | `DELETE /api/entries/:id` | Delete an entry |
 | `POST /api/command` | Run a spoken or typed command: undo, total, balance, udhaar, payment, or a sale to confirm |
 | `POST /api/parse` | Parse a sale without saving it |
 
-## Project layout
+---
 
-| Part | File |
-| --- | --- |
-| Sale parser (Hindi and English number words, rupee amount, udhaar) | `lib/parse.js` |
-| Command rules (udhaar, payment, balance, total, undo) | `lib/commands.js` |
-| Ledger helpers (balances, last entry, descriptions) | `lib/ledger.js` |
-| HTTP server, JSON storage, validation, static files | `server.js` |
-| Screen structure | `public/index.html` |
-| Behaviour: conversation loop, confirm sheet, features, search | `public/app.js` |
-| Look and layout (desktop sidebar, phone tab bar and drawer, light and dark theme) | `public/styles.css` |
-| Tests | `test/parse.test.js`, `test/commands.test.js` |
-| Docker setup | `Dockerfile`, `docker-compose.yml` |
-
-To add a feature to the sidebar, add an entry to the `FEATURES` list at the top of `public/app.js`.
-
-Saved entries go to `data/entries.json` (mounted as a volume in Docker). That folder is git-ignored.
-
-## Limits of this prototype
+## 9. Limits
 
 - Parsing is rule-based. It handles simple "quantity item" phrases and the command patterns above, not full sentences.
-- Speech accuracy depends on the browser and background noise. Voice cannot be tested without a microphone.
+- Speech accuracy depends on the browser and background noise.
 - Udhaar and payment lists cover the last 30 days, and reports cover the last 7 days. Balances are all-time.
-- Storage is a single JSON file, which suits one shop on one device.
+- Storage is one JSON file, which suits one shop on one device.
 - There is no sign-in yet. Authentication is planned for later.
