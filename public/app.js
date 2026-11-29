@@ -11,7 +11,7 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 // Add the other features to this list; each one gets its own page automatically.
 const FEATURES = [
   {
-    id: 'bolkhata', name: 'Bol Khata', icon: '📒',
+    id: 'bolkhata', name: 'Bol Khata', icon: '📒', group: 'OVERVIEW',
     children: [
       { view: 'voice', name: 'Conversation', icon: '🎙️' },
       { view: 'today', name: "Today's sales", icon: '🧾' },
@@ -21,7 +21,7 @@ const FEATURES = [
     ],
   },
   // Placeholders for the other features. Rename them to the real feature names.
-  ...Array.from({ length: 14 }, (_, i) => ({ id: `f-${i + 2}`, name: `Feature ${i + 2}`, icon: '✨', children: [] })),
+  ...Array.from({ length: 14 }, (_, i) => ({ id: `f-${i + 2}`, name: `Feature ${i + 2}`, icon: '✨', group: 'MORE FEATURES', children: [] })),
 ];
 const BOL_VIEWS = FEATURES[0].children.map((c) => c.view);
 const expanded = new Set(['bolkhata']); // which features are open in the sidebar
@@ -45,6 +45,7 @@ const state = {
   pending: null,         // a sale waiting for "haan" / "nahi" or the buttons
   days: new Map(),       // date -> { entries, summary } cache, cleared after every change
   generation: 0,         // bumped on every change, so old answers are not cached
+  todayFilter: 'all',    // Today's sales filter: all, sale (paid) or credit (udhaar)
 };
 
 // ---------- small helpers ----------
@@ -400,6 +401,7 @@ async function renderGlance() {
   try {
     const { summary } = await loadDay(isoDate(0));
     $('glance').replaceChildren(...summaryCards(summary));
+    $('greet-sub').textContent = `${summary.count} sales today · ${rupees(summary.credit)} udhaar given · ${rupees(summary.received)} received`;
   } catch (err) {
     $('glance').replaceChildren(el('p', { className: 'empty', text: err.message }));
   }
@@ -451,7 +453,10 @@ async function deleteEntry(id, title) {
 async function renderToday() {
   const { entries, summary } = await loadDay(isoDate(0));
   $('today-stats').replaceChildren(...summaryCards(summary));
-  const sales = entries.filter((e) => e.kind !== 'payment').sort(byNewest);
+  const sales = entries
+    .filter((e) => e.kind !== 'payment')
+    .filter((e) => state.todayFilter === 'all' || (state.todayFilter === 'credit' ? e.status === 'credit' : e.status !== 'credit'))
+    .sort(byNewest);
   $('today-list').replaceChildren(...sales.map((e) => entryRow(e, rowFor(e))));
   $('today-empty').hidden = sales.length > 0;
 }
@@ -618,6 +623,7 @@ function showView() {
   for (const link of $$('[data-nav]')) link.setAttribute('aria-current', link.dataset.nav === r.view ? 'page' : 'false');
   if (r.feature.children.length) expanded.add(r.feature.id); // opening a section opens its feature
   renderNav(r);
+  updateBell();
   closeMenu();
   document.title = `${r.view === 'feature' ? r.feature.name : viewName(r.view)} · Bol Khata`;
   renderView(r.view);
@@ -654,6 +660,14 @@ function renderNav(r) {
     }, [el('span', { className: 'nav-ico small', text: child.icon, attrs: { 'aria-hidden': 'true' } }), el('span', { text: child.name })]))) : null;
     return el('div', { className: 'feature-group' }, items ? [header, items] : [header]);
   }));
+  // Group labels (OVERVIEW, MORE FEATURES) sit above the first feature of each group.
+  const nodes = [...$('feature-nav').children];
+  let lastGroup = '';
+  FEATURES.forEach((feature, index) => {
+    if (feature.group === lastGroup) return;
+    lastGroup = feature.group;
+    nodes[index].before(el('p', { className: 'nav-label', text: feature.group }));
+  });
 }
 
 function renderFeature(feature) {
@@ -677,7 +691,37 @@ function renderView(view) {
   };
   const job = jobs[view];
   if (!job) return;
-  Promise.resolve().then(job).catch((err) => toast(err.message, 'error'));
+  Promise.resolve().then(job).then(applySearch).catch((err) => toast(err.message, 'error'));
+}
+
+// Bell: how many udhaar sales were given today.
+async function updateBell() {
+  try {
+    const { entries } = await loadDay(isoDate(0));
+    const count = entries.filter((e) => e.kind !== 'payment' && e.status === 'credit').length;
+    $('bell-count').textContent = count;
+    $('bell-count').dataset.zero = String(count === 0);
+  } catch {
+    // the bell is decoration; a failed load should not interrupt the page
+  }
+}
+
+// Search: hides rows and customer cards on the current page that do not match.
+function applySearch() {
+  const query = $('search').value.trim().toLowerCase();
+  for (const item of document.querySelectorAll('[data-view]:not([hidden]) .row, [data-view]:not([hidden]) .customer')) {
+    item.hidden = query !== '' && !item.textContent.toLowerCase().includes(query);
+  }
+}
+$('search').addEventListener('input', applySearch);
+$('bell').addEventListener('click', () => { location.hash = '#udhaar'; });
+$('close-menu').addEventListener('click', closeMenu);
+for (const chip of $$('#today-filter .chip')) {
+  chip.addEventListener('click', () => {
+    state.todayFilter = chip.dataset.filter;
+    for (const other of $$('#today-filter .chip')) other.setAttribute('aria-pressed', String(other === chip));
+    renderView('today');
+  });
 }
 
 // Phone: the sidebar opens as a drawer from the menu button.
@@ -696,9 +740,7 @@ function applyTheme(theme) {
   else delete document.documentElement.dataset.theme;
 }
 function toggleTheme() {
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches;
-  const current = storage.get('bk-theme', '') || (dark ? 'dark' : 'light');
-  const next = current === 'dark' ? 'light' : 'dark';
+  const next = storage.get('bk-theme', 'light') === 'dark' ? 'light' : 'dark';
   storage.set('bk-theme', next);
   applyTheme(next);
 }

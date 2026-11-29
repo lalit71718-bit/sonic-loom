@@ -19,18 +19,16 @@
         <span class="logo" aria-hidden="true">
           <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
         </span>
-        <div>
-          <strong>Bol Khata</strong>
-          <small>Voice ledger</small>
-        </div>
+        <strong>Bol<span>Khata</span></strong>
       </div>
+
+      <button id="close-menu" class="icon-btn close-menu" type="button" aria-label="Close menu">✕</button>
 
       <button class="start-btn" type="button" data-session-toggle aria-pressed="false">
         <span class="start-dot" aria-hidden="true"></span>
         <span data-session-label>Start conversation</span>
       </button>
 
-      <p class="nav-label">Features</p>
       <nav class="nav" id="feature-nav" aria-label="Features"></nav>
 
       <div class="sidebar-foot">
@@ -54,10 +52,28 @@
         </div>
       </header>
 
+      <!-- Desktop top bar: search, bell and avatar -->
+      <header class="topbar-desk">
+        <label class="search">
+          <span aria-hidden="true">🔍</span>
+          <span class="sr-only">Search</span>
+          <input id="search" type="search" placeholder="Search customers, items, entries…" autocomplete="off" />
+        </label>
+        <button id="bell" class="bell" type="button" aria-label="Udhaar given today">
+          <span aria-hidden="true">🔔</span>
+          <b id="bell-count" data-zero="true">0</b>
+        </button>
+        <span class="avatar" aria-hidden="true">BK</span>
+      </header>
+
       <main id="main" tabindex="-1">
 
         <!-- 1. Conversation -->
         <section class="view" data-view="voice" aria-labelledby="h-voice">
+          <div>
+            <h2 class="greet">Namaste, here is what matters</h2>
+            <p id="greet-sub" class="greet-sub">Loading today…</p>
+          </div>
           <div class="hero">
             <div class="hero-text">
               <p class="eyebrow">One tap, then just talk</p>
@@ -119,6 +135,11 @@
             <button class="btn ghost" type="button" data-refresh>Refresh</button>
           </div>
           <div id="today-stats" class="stats wide"></div>
+          <div class="filters" id="today-filter" role="group" aria-label="Filter sales">
+            <button class="chip" type="button" data-filter="all" aria-pressed="true">All</button>
+            <button class="chip" type="button" data-filter="sale" aria-pressed="false">Paid</button>
+            <button class="chip" type="button" data-filter="credit" aria-pressed="false">Udhaar</button>
+          </div>
           <div class="card">
             <div class="card-head"><h2>Every sale today</h2></div>
             <ul id="today-list" class="rows"></ul>
