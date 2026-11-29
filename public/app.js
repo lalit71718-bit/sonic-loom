@@ -709,11 +709,24 @@ async function updateBell() {
 // Search: hides rows and customer cards on the current page that do not match.
 function applySearch() {
   const query = $('search').value.trim().toLowerCase();
+  $('search-clear').hidden = $('search').value === '';
   for (const item of document.querySelectorAll('[data-view]:not([hidden]) .row, [data-view]:not([hidden]) .customer')) {
     item.hidden = query !== '' && !item.textContent.toLowerCase().includes(query);
   }
 }
 $('search').addEventListener('input', applySearch);
+$('search-form').addEventListener('submit', (event) => event.preventDefault());
+$('search-clear').addEventListener('click', () => {
+  $('search').value = '';
+  applySearch();
+  $('search').focus();
+});
+$('search').addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    $('search').value = '';
+    applySearch();
+  }
+});
 $('bell').addEventListener('click', () => { location.hash = '#udhaar'; });
 $('close-menu').addEventListener('click', closeMenu);
 for (const chip of $$('#today-filter .chip')) {
@@ -825,8 +838,7 @@ document.addEventListener('keydown', (event) => {
     toggleSession();
   } else if (event.key === '/') {
     event.preventDefault();
-    location.hash = '#voice';
-    $('text').focus();
+    $('search').focus();
   }
 });
 
