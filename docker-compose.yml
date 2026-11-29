@@ -6,9 +6,10 @@ services:
     environment:
       - PORT=3001
       - DATA_FILE=/app/data/entries.json
-      # Optional multilingual speech. Set GROQ_API_KEY in your shell or a .env file, or leave it empty.
-      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      # Optional multilingual speech, tried in order: Sarvam, Gemini, Groq. Leave empty to use the browser's voice.
+      - SARVAM_API_KEY=${SARVAM_API_KEY:-}
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
     volumes:
       - ./data:/app/data
     restart: unless-stopped

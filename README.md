@@ -44,8 +44,13 @@ You can also type commands in the box at the bottom of the Conversation page and
 
 The app listens in any language you speak, including Hindi, English and other Indian languages, without a language setting.
 
-- **With a Groq key** (recommended): the server sends your phrase to Groq's Whisper model, which detects the language itself. Get a free key at https://console.groq.com and add it as the `GROQ_API_KEY` environment variable (see section 2 and section 4).
-- **Backup provider:** if the Groq free limit is reached, the app uses Google Gemini instead. Add a free key from https://aistudio.google.com as the `GEMINI_API_KEY` variable.
+The app tries three speech services in order. If one is over its free limit, out of credit, or fails, the next one is used:
+
+1. **Sarvam AI**, built for Indian languages. Key: `SARVAM_API_KEY` (https://dashboard.sarvam.ai).
+2. **Google Gemini**, backup. Key: `GEMINI_API_KEY` (https://aistudio.google.com).
+3. **Groq (Whisper)**, last backup. Key: `GROQ_API_KEY` (https://console.groq.com).
+
+Add whichever keys you have. Each provider's key is optional, and the app uses the ones that are set.
 - **Without a key:** the app uses the browser's built-in voice. It listens in Indian English, which understands Hindi words written in English letters (Hinglish), but pure Hindi script is less accurate.
 
 The app runs either way. The key is never stored in the code or the repo.
@@ -145,7 +150,7 @@ The repo includes `render.yaml`, which Render reads as a Blueprint.
 
 Render gives the service the name in `render.yaml` (`sonic-loom`). If that name is taken, change `name:` in `render.yaml` before you apply.
 
-To turn on multilingual speech on Render, open your service, go to **Environment**, add `GROQ_API_KEY` with your free Groq key, and save. Render restarts the service. The key is stored only on Render, never in the repo.
+To turn on multilingual speech on Render, open your service, go to **Environment**, add `SARVAM_API_KEY` (and optionally `GEMINI_API_KEY` and `GROQ_API_KEY`), and save. Render restarts the service. The key is stored only on Render, never in the repo.
 
 Notes for the free plan:
 - It sleeps after about 15 minutes without visits, and the first load after that takes 30 to 60 seconds.
