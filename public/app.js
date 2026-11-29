@@ -176,7 +176,7 @@ function speak(message) {
       done = true;
       state.speaking = false;
       refreshStatus();
-      resolve();
+      setTimeout(resolve, 400); // short pause so the mic does not pick up the end of the reply
     };
     utterance.onend = finish;
     utterance.onerror = finish;
@@ -294,10 +294,12 @@ async function listenServer() {
   const chunks = [];
   recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
 
-  const SPEECH_LEVEL = 0.02;   // loudness that counts as speech
-  const SILENCE_MS = 1100;     // a pause this long ends the phrase
-  const WAIT_MS = 8000;        // give up waiting for speech after this long
-  const MAX_MS = 15000;        // longest phrase we send
+  const SPEECH_LEVEL = 0.02;   // quietest loudness that can count as speech
+  const SILENCE_MS = 2000;     // a pause this long ends the phrase (the shopkeeper can pause mid-sentence)
+  const WAIT_MS = 12000;       // give up waiting for speech after this long
+  const MAX_MS = 30000;        // longest phrase we send
+  let noiseFloor = 0;          // loudness of the room, measured at the start
+  let calibrationSamples = 0;
   const startedAt = performance.now();
   let heardSpeech = false;
   let lastSpeechAt = startedAt;
@@ -357,7 +359,14 @@ async function listenServer() {
     }
     const level = Math.sqrt(sum / samples.length);
     const now = performance.now();
-    if (level > SPEECH_LEVEL) {
+    if (now - startedAt < 600) {
+      // First listen to the room, then judge speech against its noise level (shops are noisy).
+      noiseFloor = (noiseFloor * calibrationSamples + level) / (calibrationSamples + 1);
+      calibrationSamples += 1;
+      return;
+    }
+    const threshold = Math.max(SPEECH_LEVEL, noiseFloor * 2.5);
+    if (level > threshold) {
       heardSpeech = true;
       lastSpeechAt = now;
     }
