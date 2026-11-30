@@ -25,6 +25,7 @@ const FEATURES = [
 ];
 const BOL_VIEWS = FEATURES[0].children.map((c) => c.view);
 FEATURES[1].name = 'Sarkari Yojana Mitra'; // Feature 2: government schemes that may fit the person
+FEATURES[2].name = 'Raksha SOS'; // Feature 3: emergency help (frontend only)
 const expanded = new Set(['bolkhata']); // which features are open in the sidebar
 
 const storage = {
@@ -407,6 +408,12 @@ async function listenServer() {
 async function handle(rawText) {
   const text = rawText.trim();
   if (!text) return;
+  // Emergency words switch straight to Raksha SOS, from any screen, before anything is sent to the server.
+  if (isSosTrigger(text)) {
+    $('text').value = '';
+    activateSos();
+    return;
+  }
   if (state.busy) {
     toast('One moment, still working on the last command.', 'warn');
     return;
@@ -890,6 +897,7 @@ function renderNav(r) {
 
 function renderFeature(feature) {
   if (feature.id === 'f-2') return renderSchemeFinder();
+  if (feature.id === 'f-3') return renderRaksha();
   $('feature-page').replaceChildren(
     el('p', { className: 'eyebrow', text: 'Feature' }),
     el('h1', { text: feature.name }),
@@ -965,6 +973,196 @@ function renderSchemeFinder() {
     ...sections,
   );
 }
+
+// ---------- Raksha SOS (Feature 3): emergency help. Frontend only: no server calls. ----------
+
+const SOS_TRIGGERS = ['bachao', 'emergency', 'ambulance', 'ambulance bulao', 'police bulao', 'sos', 'help me'];
+const SOS_CONTACT_KEY = 'raksha_emergency_contact';
+const SOS_HELPLINES = [
+  { number: '112', label: 'National Emergency', detail: 'Police / Fire / Medical' },
+  { number: '108', label: 'Emergency Ambulance', detail: 'Ambulance' },
+  { number: '1930', label: 'Cyber Crime & Scam Helpline', detail: 'Online fraud and scams' },
+  { number: '181', label: 'Women Helpline', detail: 'Women in distress' },
+  { number: '14567', label: 'Senior Citizens Helpline', detail: 'Help for elderly people' },
+];
+const sos = { active: false, location: null, locationStatus: 'idle' }; // idle | looking | ok | denied | unsupported
+
+// True when the words (not letters inside other words) contain an emergency trigger, in any case.
+function isSosTrigger(text) {
+  const clean = ` ${String(text || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()} `;
+  return SOS_TRIGGERS.some((trigger) => clean.includes(` ${trigger} `));
+}
+
+function getSosContact() {
+  try {
+    return localStorage.getItem(SOS_CONTACT_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+function saveSosContact(raw) {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
+  if (!/^[6-9]\d{9}$/.test(digits)) {
+    toast('Enter a valid 10-digit mobile number.', 'warn');
+    return false;
+  }
+  try {
+    localStorage.setItem(SOS_CONTACT_KEY, digits);
+  } catch {
+    toast('Could not save the number on this device.', 'warn');
+    return false;
+  }
+  toast('Family number saved.', 'good');
+  refreshSosCard();
+  return true;
+}
+
+function sosLocationText() {
+  if (sos.locationStatus === 'ok' && sos.location) return `Location: ${sos.location.lat}, ${sos.location.lng}`;
+  if (sos.locationStatus === 'looking') return 'Location dhoondh rahe hain…';
+  if (sos.locationStatus === 'denied') return 'Location unavailable — sending SOS without GPS.';
+  if (sos.locationStatus === 'unsupported') return 'Location is not supported on this device — sending SOS without GPS.';
+  return 'Location abhi nahi mili. "Refresh Location" dabayein.';
+}
+
+// The WhatsApp SOS link: to the family number if saved, otherwise WhatsApp lets the user pick a contact.
+function sosWhatsAppHref() {
+  const contact = getSosContact();
+  const where = sos.locationStatus === 'ok' && sos.location
+    ? `My live location: https://maps.google.com/?q=${sos.location.lat},${sos.location.lng}`
+    : 'Location unavailable — sending SOS without GPS.';
+  const text = `EMERGENCY! I need help immediately. ${where}`;
+  const base = contact ? `https://wa.me/91${contact}` : 'https://wa.me/';
+  return `${base}?text=${encodeURIComponent(text)}`;
+}
+
+// Updates the parts of the SOS page that change (location text, WhatsApp link, family number).
+function refreshSosCard() {
+  const loc = $('sos-location');
+  if (loc) loc.textContent = sosLocationText();
+  const wa = $('sos-whatsapp');
+  if (wa) wa.href = sosWhatsAppHref();
+  const contactLabel = $('sos-contact-label');
+  if (contactLabel) {
+    const saved = getSosContact();
+    contactLabel.textContent = saved ? `Saved: +91 ${saved.slice(0, 5)} ${saved.slice(5)}` : 'Abhi koi family number save nahi hai.';
+  }
+}
+
+function getSosLocation() {
+  if (!('geolocation' in navigator)) {
+    sos.locationStatus = 'unsupported';
+    refreshSosCard();
+    return;
+  }
+  sos.locationStatus = 'looking';
+  refreshSosCard();
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      sos.location = { lat: pos.coords.latitude.toFixed(5), lng: pos.coords.longitude.toFixed(5) };
+      sos.locationStatus = 'ok';
+      refreshSosCard();
+    },
+    () => {
+      sos.location = null;
+      sos.locationStatus = 'denied';
+      refreshSosCard();
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+  );
+}
+
+function speakSos(message) {
+  if (!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(message);
+  utterance.lang = 'hi-IN';
+  utterance.rate = 0.95;
+  speechSynthesis.speak(utterance);
+}
+
+function setSosMode(on) {
+  sos.active = on;
+  document.body.dataset.sos = on ? 'on' : 'off';
+  $('sos-banner').hidden = !on;
+}
+
+// Switches to Raksha SOS from any screen, turns on the red alert, finds the location, and speaks a calm confirmation.
+function activateSos() {
+  setSosMode(true);
+  location.hash = '#f-3';
+  renderRaksha();
+  getSosLocation();
+  speakSos('Raksha SOS chalu ho gaya hai. Aap 112 ya 108 par turant call kar sakte hain, ya family ko location bhej sakte hain.');
+}
+
+function deactivateSos() {
+  setSosMode(false);
+  if (currentView() === 'feature' && route().feature.id === 'f-3') renderRaksha();
+  toast('SOS band kar diya.', 'good');
+}
+
+function renderRaksha() {
+  const helplines = SOS_HELPLINES.map((h) => el('a', {
+    className: 'helpline',
+    attrs: { href: `tel:${h.number}`, 'aria-label': `Call ${h.number}, ${h.label}` },
+  }, [
+    el('span', { className: 'helpline-number', text: h.number }),
+    el('span', { className: 'helpline-label', text: h.label }),
+    el('span', { className: 'helpline-detail', text: h.detail }),
+  ]));
+
+  const contactInput = el('input', {
+    attrs: { type: 'tel', inputmode: 'numeric', maxlength: '14', placeholder: '10-digit mobile number', 'aria-label': 'Family emergency mobile number' },
+  });
+  contactInput.value = getSosContact();
+  const saveContact = el('button', { className: 'btn primary', text: 'Save number', attrs: { type: 'button' } });
+  saveContact.addEventListener('click', () => saveSosContact(contactInput.value));
+
+  const refresh = el('button', { className: 'btn ghost', text: 'Refresh Location', attrs: { type: 'button' } });
+  refresh.addEventListener('click', getSosLocation);
+
+  const whatsapp = el('a', {
+    className: 'sos-wa',
+    text: 'Send WhatsApp SOS',
+    attrs: { id: 'sos-whatsapp', href: sosWhatsAppHref(), target: '_blank', rel: 'noopener' },
+  });
+
+  const exit = el('button', { className: 'btn sos-exit', text: "I'm Safe / Exit Alert", attrs: { type: 'button' } });
+  exit.addEventListener('click', deactivateSos);
+
+  $('feature-page').replaceChildren(
+    el('div', { className: 'sos-alert' + (sos.active ? ' on' : '') }, [
+      el('span', { className: 'sos-badge', text: 'SOS', attrs: { 'aria-hidden': 'true' } }),
+      el('div', { className: 'sos-alert-text' }, [
+        el('strong', { text: sos.active ? 'Emergency mode chalu hai' : 'Emergency help' }),
+        el('span', { text: sos.active ? 'Neeche se turant call ya message bhejein.' : 'Zaroorat ho to yahan se call karein.' }),
+      ]),
+      exit,
+    ]),
+    el('h1', { text: 'Raksha SOS' }),
+    el('div', { className: 'card' }, [
+      el('h2', { text: '1-tap helpline' }),
+      el('div', { className: 'helpline-grid' }, helplines),
+    ]),
+    el('div', { className: 'card sos-card' }, [
+      el('h2', { text: 'Live location + WhatsApp SOS' }),
+      el('p', { className: 'lede', text: sosLocationText(), attrs: { id: 'sos-location' } }),
+      el('div', { className: 'sos-row' }, [refresh]),
+      whatsapp,
+      el('div', { className: 'sos-contact' }, [
+        el('label', { text: 'Family emergency number' }),
+        el('p', { className: 'muted', text: '', attrs: { id: 'sos-contact-label' } }),
+        el('div', { className: 'sos-row' }, [contactInput, saveContact]),
+      ]),
+    ]),
+  );
+  refreshSosCard();
+}
+
+$('sos-exit').addEventListener('click', deactivateSos);
 
 function renderView(view) {
   const jobs = {
