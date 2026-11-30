@@ -188,6 +188,7 @@ function speak(message) {
       state.speaking = false;
       refreshStatus();
       setTimeout(resolve, 400); // short pause so the mic does not pick up the end of the reply
+      if (state.session) setTimeout(listen, 500); // keep the conversation going after a reply
     };
     utterance.onend = finish;
     utterance.onerror = finish;
@@ -436,13 +437,13 @@ async function handle(rawText) {
       if (/\b(haan|ha|han|yes|save|theek|ok|kar do|sahi)\b/.test(word)) {
         const message = await commitSale();
         addBubble('assistant', message);
-        await speak(message);
+        speak(message);
         return;
       }
       if (/\b(nahi|no|cancel|ruko|mat)\b/.test(word)) {
         closeConfirm();
         addBubble('assistant', 'Theek hai, cancel kar diya.');
-        await speak('Theek hai, cancel kar diya.');
+        speak('Theek hai, cancel kar diya.');
         return;
       }
       closeConfirm(); // anything else is a new command
@@ -453,7 +454,7 @@ async function handle(rawText) {
       // Udhaar or payment: show the trust card and read it back before anything is saved.
       openTrust(result, text);
       addBubble('assistant', result.message);
-      await speak(result.message);
+      speak(result.message);
       return;
     }
     if (result.type === 'sale') {
@@ -461,17 +462,17 @@ async function handle(rawText) {
       openConfirm(result);
       const message = saleSentence(result);
       addBubble('assistant', message);
-      await speak(message);
+      speak(message);
       return;
     }
 
     addBubble('assistant', result.message);
     dataChanged(); // refresh before speaking, so the screen never waits on the voice
-    await speak(result.message);
+    speak(result.message);
   } catch (err) {
     addBubble('assistant', err.message);
     toast(err.message, 'error');
-    await speak('Kuch gadbad ho gayi.');
+    speak('Kuch gadbad ho gayi.');
   } finally {
     state.busy = false;
     refreshStatus();
@@ -796,7 +797,7 @@ async function confirmTrust(byButton = true) {
     addBubble('assistant', result.message);
     toast(result.message, 'good');
     dataChanged(); // refresh before speaking
-    await speak(result.message);
+    speak(result.message);
   } catch (err) {
     addBubble('assistant', err.message);
     toast(err.message, 'error');
