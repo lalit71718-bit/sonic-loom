@@ -52,3 +52,20 @@ test('Hindi and English still work alongside the other languages', () => {
   assert.equal(parseCommand('aaj kitna becha').type, 'total');
   assert.equal(parseSale('तीन चाय, दो समोसा, १५० रुपये').amount, 150);
 });
+
+test('Odia: sale, udhaar, payment', () => {
+  assert.deepEqual(parseSale('ଦୁଇ ଚା, ତିନି ସମୋସା, 50 ଟଙ୍କା').items, [{ name: 'ଚା', qty: 2 }, { name: 'ସମୋସା', qty: 3 }]);
+  assert.deepEqual(parseCommand('ରମେଶଙ୍କୁ 200 ଉଧାର'), { type: 'udhaar', customer: 'ରମେଶ', amount: 200 });
+  assert.equal(parseCommand('ରମେଶ 50 ଦେଲା').type, 'payment');
+});
+
+test('Assamese: udhaar and sale', () => {
+  assert.deepEqual(parseCommand('রমেশ লৈ 200 ধাৰ'), { type: 'udhaar', customer: 'রমেশ', amount: 200 });
+  assert.equal(parseSale('দুটা চা, তিনিটা সিঙাৰা, 30 টকা').items.length, 2);
+});
+
+test('Urdu: sale, udhaar and balance, with the Arabic comma', () => {
+  assert.deepEqual(parseSale('دو چائے، تین سموسے، 50 روپے').items, [{ name: 'چائے', qty: 2 }, { name: 'سموسے', qty: 3 }]);
+  assert.deepEqual(parseCommand('رمیش کو 200 ادھار'), { type: 'udhaar', customer: 'رمیش', amount: 200 });
+  assert.equal(parseCommand('رمیش کے باقی کتنی').type, 'balance');
+});
