@@ -21,11 +21,14 @@ const FEATURES = [
     ],
   },
   // Placeholders for the other features. Rename them to the real feature names.
-  ...Array.from({ length: 14 }, (_, i) => ({ id: `f-${i + 2}`, name: `Feature ${i + 2}`, icon: '✨', group: 'MORE FEATURES', children: [] })),
+  ...Array.from({ length: 14 }, (_, i) => ({ id: `f-${i + 2}`, name: `Feature ${i + 2}`, icon: '✨', group: 'COMING SOON', children: [] })),
 ];
 const BOL_VIEWS = FEATURES[0].children.map((c) => c.view);
 FEATURES[1].name = 'Sarkari Yojana Mitra'; // Feature 2: government schemes that may fit the person
 FEATURES[2].name = 'Raksha SOS'; // Feature 3: emergency help (frontend only)
+// Features 2 and 3 are built, so they sit in their own group. Features 4 to 15 are planned.
+FEATURES[1].group = 'FEATURES';
+FEATURES[2].group = 'FEATURES';
 const expanded = new Set(['bolkhata']); // which features are open in the sidebar
 
 const storage = {
@@ -913,11 +916,13 @@ function renderNav(r) {
 function renderFeature(feature) {
   if (feature.id === 'f-2') return renderSchemeFinder();
   if (feature.id === 'f-3') return renderRaksha();
+  const number = FEATURES.indexOf(feature) + 1;
   $('feature-page').replaceChildren(
-    el('p', { className: 'eyebrow', text: 'Feature' }),
+    el('p', { className: 'eyebrow', text: `Feature ${number} of ${FEATURES.length} · Coming soon` }),
     el('h1', { text: feature.name }),
     el('div', { className: 'card coming' }, [
-      el('p', { className: 'lede', text: 'This feature is ready for its own section. Tell me what it should do and it will be built here.' }),
+      el('p', { className: 'lede', text: 'This feature is planned and not built yet. It will open here when it is ready.' }),
+      el('p', { className: 'muted', text: 'Built so far: Bol Khata (Feature 1), Sarkari Yojana Mitra (Feature 2), Raksha SOS (Feature 3).' }),
     ]),
   );
 }
