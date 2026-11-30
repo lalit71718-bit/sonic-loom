@@ -42,7 +42,14 @@ You can also type commands in the box at the bottom of the Conversation page and
 
 ### Speech languages
 
-The app listens in any language you speak, including Hindi, English and other Indian languages, without a language setting.
+The app listens in any language you speak, without a language setting. It understands sales, udhaar, payments, balances and totals in:
+
+- Hindi, English
+- Kannada (ಕನ್ನಡ), Tamil (தமிழ்), Telugu (తెలుగు), Marathi (मराठी), Bengali (বাংলা), Gujarati (ગુજરાતી), Punjabi (ਪੰਜਾਬੀ), Malayalam (മലയാളം)
+
+The numbers, money words, udhaar, payment and balance words for each language are in `lib/lexicon.js`. Words for the less common cases should be checked with a native speaker before a wider launch.
+
+A udhaar or payment is never saved until the shopkeeper confirms it on the trust card (**Haan, sahi hai** or **Badlo**), by button or by voice.
 
 The app tries three speech services in order. If one is over its free limit, out of credit, or fails, the next one is used:
 

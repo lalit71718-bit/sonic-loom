@@ -292,6 +292,20 @@
   </dialog>
 
   <div id="scrim" class="scrim" aria-hidden="true"></div>
+  <!-- Trust card: every udhaar or payment is read back and must be confirmed before it is saved -->
+  <dialog id="trust" class="sheet" aria-labelledby="trust-title">
+    <div class="sheet-body">
+      <p class="eyebrow">Pehle check karein</p>
+      <h2 id="trust-title">Kya main ye save karun?</h2>
+      <p id="trust-summary" class="trust-summary"></p>
+      <div class="trust-actions">
+        <button id="trust-yes" class="btn accent big" type="button">✓ Haan, sahi hai</button>
+        <button id="trust-no" class="btn ghost big" type="button">✕ Badlo</button>
+      </div>
+      <p class="hint">Ya bolein: "haan" ya "badlo".</p>
+    </div>
+  </dialog>
+
   <div id="toasts" class="toasts" aria-live="polite"></div>
 
   <script src="/app.js"></script>

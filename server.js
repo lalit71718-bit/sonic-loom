@@ -129,7 +129,7 @@ function addEntry(fields) {
 }
 
 // Runs a spoken command. Plain sales are returned for the user to confirm, not saved here.
-function runCommand(text) {
+function runCommand(text, options = {}) {
   const cmd = parseCommand(text);
   const date = todayISO();
 
@@ -158,6 +158,14 @@ function runCommand(text) {
       return { type: 'balance', customer: cmd.customer, balance, message };
     }
     case 'udhaar': {
+      // Money is only written after the shopkeeper confirms. Until then, return a preview.
+      if (!options.confirm) {
+        const after = balanceFor(entries, cmd.customer) + cmd.amount;
+        return {
+          type: 'udhaar', preview: true, customer: cmd.customer, amount: cmd.amount, balanceAfter: after,
+          message: `${capitalise(cmd.customer)} ke khate mein ₹${cmd.amount} udhaar likhun? Ab baaki ₹${after} hoga.`,
+        };
+      }
       addEntry({ kind: 'sale', status: 'credit', customer: cmd.customer, amount: cmd.amount, items: [], text });
       const balance = balanceFor(entries, cmd.customer);
       return {
@@ -167,6 +175,13 @@ function runCommand(text) {
       };
     }
     case 'payment': {
+      if (!options.confirm) {
+        const after = Math.max(balanceFor(entries, cmd.customer) - cmd.amount, 0);
+        return {
+          type: 'payment', preview: true, customer: cmd.customer, amount: cmd.amount, balanceAfter: after,
+          message: `${capitalise(cmd.customer)} se ₹${cmd.amount} lun? Ab baaki ₹${after} hoga.`,
+        };
+      }
       addEntry({ kind: 'payment', customer: cmd.customer, amount: cmd.amount, items: [], status: 'paid', text });
       const balance = balanceFor(entries, cmd.customer);
       return {
@@ -231,7 +246,8 @@ async function handleApi(req, res, url) {
     if (typeof body.text !== 'string' || !body.text.trim()) {
       return send(res, 400, { error: 'text is required' });
     }
-    return send(res, 200, runCommand(body.text));
+    // confirm: false (default) returns a preview for udhaar and payments; confirm: true saves it.
+    return send(res, 200, runCommand(body.text, { confirm: body.confirm === true }));
   }
 
   const match = pathname.match(/^\/api\/entries\/([\w-]+)$/);

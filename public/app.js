@@ -46,6 +46,7 @@ const state = {
   busy: false,           // a command is being processed
   recognition: null,
   pending: null,         // a sale waiting for "haan" / "nahi" or the buttons
+  pendingCommand: null,  // a udhaar or payment waiting on the trust card (Haan, sahi hai / Badlo)
   days: new Map(),       // date -> { entries, summary } cache, cleared after every change
   generation: 0,         // bumped on every change, so old answers are not cached
   todayFilter: 'all',    // Today's sales filter: all, sale (paid) or credit (udhaar)
@@ -414,6 +415,20 @@ async function handle(rawText) {
   $('text').value = '';
 
   try {
+    // A udhaar or payment waiting on the trust card: "haan" saves it, anything else cancels it.
+    if (state.pendingCommand) {
+      const word = text.toLowerCase();
+      if (/\b(haan|ha|han|yes|theek|ok|sahi|kar do|save)\b/.test(word)) {
+        await confirmTrust();
+        return;
+      }
+      if (/\b(nahi|no|cancel|badlo|ruko|mat)\b/.test(word)) {
+        cancelTrust();
+        return;
+      }
+      closeTrust(); // anything else is a new command
+    }
+
     // A pending sale can be confirmed by voice.
     if (state.pending) {
       const word = text.toLowerCase();
@@ -433,6 +448,13 @@ async function handle(rawText) {
     }
 
     const result = await api('/api/command', { method: 'POST', body: { text } });
+    if (result.preview) {
+      // Udhaar or payment: show the trust card and read it back before anything is saved.
+      openTrust(result, text);
+      addBubble('assistant', result.message);
+      await speak(result.message);
+      return;
+    }
     if (result.type === 'sale') {
       state.pending = result;
       openConfirm(result);
@@ -657,6 +679,11 @@ function customerCard({ name, balance }) {
 async function runAndRefresh(text) {
   try {
     const result = await api('/api/command', { method: 'POST', body: { text } });
+    if (result.preview) {
+      openTrust(result, text);
+      speak(result.message);
+      return;
+    }
     toast(result.message, result.type === 'undo' ? 'warn' : 'good');
     dataChanged();
     speak(result.message);
@@ -664,6 +691,46 @@ async function runAndRefresh(text) {
     toast(err.message, 'error');
   }
 }
+
+// ---------- trust card: udhaar and payments are confirmed before they are saved ----------
+
+function openTrust(result, text) {
+  state.pendingCommand = { text, result };
+  $('trust-summary').textContent = result.message;
+  if (!$('trust').open) $('trust').showModal();
+}
+
+function closeTrust() {
+  state.pendingCommand = null;
+  if ($('trust').open) $('trust').close();
+}
+
+async function confirmTrust() {
+  const pending = state.pendingCommand;
+  if (!pending) return;
+  closeTrust();
+  try {
+    const result = await api('/api/command', { method: 'POST', body: { text: pending.text, confirm: true } });
+    addBubble('assistant', result.message);
+    toast(result.message, 'good');
+    dataChanged(); // refresh before speaking
+    await speak(result.message);
+  } catch (err) {
+    addBubble('assistant', err.message);
+    toast(err.message, 'error');
+  }
+}
+
+function cancelTrust() {
+  closeTrust();
+  const message = 'Theek hai, cancel kar diya.';
+  addBubble('assistant', message);
+  speak(message);
+}
+
+$('trust-yes').addEventListener('click', confirmTrust);
+$('trust-no').addEventListener('click', cancelTrust);
+$('trust').addEventListener('cancel', () => { state.pendingCommand = null; });
 
 // ---------- feature: Payments ----------
 
