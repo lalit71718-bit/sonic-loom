@@ -414,6 +414,21 @@ async function handle(rawText) {
     activateSos();
     return;
   }
+  // During an alert, ordinary speech must not open Bol Khata forms. Only "safe" or "band karo" ends the alert.
+  if (sos.active) {
+    $('text').value = '';
+    const clean = ` ${text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()} `;
+    if (SOS_SAFE_WORDS.some((w) => clean.includes(` ${w} `))) {
+      deactivateSos();
+      speak('Theek hai. SOS band kar diya.');
+    } else {
+      addBubble('user', text);
+      const message = 'Raksha SOS chalu hai. Helpline button dabayein, ya safe hone par "safe" bolein.';
+      addBubble('assistant', message);
+      speak(message);
+    }
+    return;
+  }
   if (state.busy) {
     toast('One moment, still working on the last command.', 'warn');
     return;
@@ -976,7 +991,12 @@ function renderSchemeFinder() {
 
 // ---------- Raksha SOS (Feature 3): emergency help. Frontend only: no server calls. ----------
 
-const SOS_TRIGGERS = ['bachao', 'emergency', 'ambulance', 'ambulance bulao', 'police bulao', 'sos', 'help me'];
+const SOS_TRIGGERS = [
+  'bachao', 'bachaao', 'bachau', 'bachaiye', 'emergency', 'ambulance', 'ambulance bulao', 'ambulance chahiye',
+  'police bulao', 'police chahiye', 'sos', 'help me', 'help', 'madad', 'madad karo',
+];
+// Words that end the alert when said during it.
+const SOS_SAFE_WORDS = ['safe', 'theek', 'band', 'exit'];
 const SOS_CONTACT_KEY = 'raksha_emergency_contact';
 const SOS_HELPLINES = [
   { number: '112', label: 'National Emergency', detail: 'Police / Fire / Medical' },
@@ -1091,6 +1111,8 @@ function setSosMode(on) {
 
 // Switches to Raksha SOS from any screen, turns on the red alert, finds the location, and speaks a calm confirmation.
 function activateSos() {
+  closeConfirm(); // close any open sale sheet, so it cannot cover the emergency screen
+  closeTrust();
   setSosMode(true);
   location.hash = '#f-3';
   renderRaksha();
