@@ -1289,8 +1289,8 @@ function renderFarmHelp() {
 // ---------- Study and Task Reminders by Voice (Feature 5): saved on this device ----------
 
 const REMINDERS_KEY = 'bk-reminders';
-const REMINDER_WORDS = ['reminder', 'remind', 'yaad', 'yaadd', 'remember'];
-const REMINDER_FILLER = ['reminder', 'remind', 'yaad', 'dilana', 'dilao', 'dila', 'set', 'karo', 'kar', 'do', 'roz', 'daily', 'har', 'din', 'baje', 'bje', 'am', 'pm', 'ka', 'ki', 'ke', 'ko', 'mujhe', 'mere', 'liye', 'hai'];
+const REMINDER_WORDS = ['reminder', 'remind', 'yaad', 'yaadd', 'remember', 'alarm', 'alaram', 'alram', 'alaarm'];
+const REMINDER_FILLER = ['reminder', 'remind', 'yaad', 'dilana', 'dilao', 'dila', 'set', 'karo', 'kar', 'do', 'roz', 'daily', 'har', 'din', 'baje', 'bje', 'bg', 'bj', 'bajne', 'am', 'pm', 'ka', 'ki', 'ke', 'ko', 'mujhe', 'mere', 'mero', 'meri', 'mera', 'liye', 'hai', 'karna', 'chahiye', 'kal', 'alarm', 'alaram', 'alram', 'alaarm'];
 
 function loadReminders() {
   try { return JSON.parse(localStorage.getItem(REMINDERS_KEY) || '[]'); } catch { return []; }
@@ -1324,10 +1324,10 @@ function parseReminderTime(text) {
 }
 
 // The next time a reminder should fire, from now.
-function nextReminderTime(hour, minute, from = new Date()) {
+function nextReminderTime(hour, minute, from = new Date(), tomorrow = false) {
   const next = new Date(from);
   next.setHours(hour, minute, 0, 0);
-  if (next.getTime() <= from.getTime()) next.setDate(next.getDate() + 1);
+  if (tomorrow || next.getTime() <= from.getTime()) next.setDate(next.getDate() + 1);
   return next.getTime();
 }
 
@@ -1348,18 +1348,21 @@ function addReminderFromText(text) {
   const daily = ['roz', 'daily', 'har din'].some((w) => clean.includes(` ${w} `) || clean.includes(w));
   const subjectWords = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/)
     .filter((w) => w && !REMINDER_FILLER.includes(w) && !/^\d+$/.test(w));
-  const subject = subjectWords.join(' ') || 'Padhai';
+  const isAlarm = ['alarm', 'alaram', 'alram', 'alaarm'].some((w) => clean.includes(` ${w} `));
+  const tomorrow = clean.includes(' kal ');
+  const subject = subjectWords.join(' ') || (isAlarm ? 'Alarm' : 'Reminder');
   const reminder = {
     id: String(Date.now()) + Math.random().toString(36).slice(2, 6),
     subject: subject.charAt(0).toUpperCase() + subject.slice(1),
     hour: time.hour,
     minute: time.minute,
     daily,
-    nextAt: nextReminderTime(time.hour, time.minute),
+    nextAt: nextReminderTime(time.hour, time.minute, new Date(), tomorrow),
   };
   saveReminders([...loadReminders(), reminder]);
   const when = `${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`;
-  const message = `${reminder.subject} ka reminder ${daily ? 'roz' : 'aaj'} ${when} baje set ho gaya.`;
+  const day = daily ? 'roz' : tomorrow ? 'kal' : 'aaj';
+  const message = `${reminder.subject} ka reminder ${day} ${when} baje set ho gaya.`;
   addBubble('assistant', message);
   speak(message);
   renderView('feature');
