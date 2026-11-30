@@ -31,6 +31,8 @@ FEATURES[1].group = 'FEATURES';
 FEATURES[2].group = 'FEATURES';
 FEATURES[3].name = 'Kisan Sahayak'; // Feature 4: farming questions answered by Gemini (server-side key)
 FEATURES[3].group = 'FEATURES';
+FEATURES[4].name = 'Study & Task Reminders'; // Feature 5: reminders by voice, saved on this device
+FEATURES[4].group = 'FEATURES';
 const expanded = new Set(['bolkhata']); // which features are open in the sidebar
 
 const storage = {
@@ -474,6 +476,12 @@ async function handle(rawText) {
         return;
       }
       closeConfirm(); // anything else is a new command
+    }
+
+    // A reminder (a reminder word plus a time) is saved on this device, not sent to the server.
+    if (isReminderRequest(text)) {
+      addReminderFromText(text);
+      return;
     }
 
     // A farming question (a farm word plus a question word) goes to Kisan Sahayak, not to the shop ledger.
@@ -925,6 +933,7 @@ function renderFeature(feature) {
   if (feature.id === 'f-2') return renderSchemeFinder();
   if (feature.id === 'f-3') return renderRaksha();
   if (feature.id === 'f-4') return renderFarmHelp();
+  if (feature.id === 'f-5') return renderStudy();
   const number = FEATURES.indexOf(feature) + 1;
   $('feature-page').replaceChildren(
     el('p', { className: 'eyebrow', text: `Feature ${number} of ${FEATURES.length} · Coming soon` }),
@@ -1277,6 +1286,165 @@ function renderFarmHelp() {
   ].filter(Boolean));
 }
 
+// ---------- Study and Task Reminders by Voice (Feature 5): saved on this device ----------
+
+const REMINDERS_KEY = 'bk-reminders';
+const REMINDER_WORDS = ['reminder', 'remind', 'yaad', 'yaadd', 'remember'];
+const REMINDER_FILLER = ['reminder', 'remind', 'yaad', 'dilana', 'dilao', 'dila', 'set', 'karo', 'kar', 'do', 'roz', 'daily', 'har', 'din', 'baje', 'bje', 'am', 'pm', 'ka', 'ki', 'ke', 'ko', 'mujhe', 'mere', 'liye', 'hai'];
+
+function loadReminders() {
+  try { return JSON.parse(localStorage.getItem(REMINDERS_KEY) || '[]'); } catch { return []; }
+}
+
+function saveReminders(list) {
+  try {
+    localStorage.setItem(REMINDERS_KEY, JSON.stringify(list));
+  } catch {
+    toast('Could not save the reminder on this device.', 'warn');
+  }
+}
+
+// Reads a time such as "7 baje", "7:30 pm" or "5 am". Returns { hour, minute } in 24-hour form, or null.
+// Without am or pm: 1 to 6 means afternoon or evening, 7 to 11 means morning, 12 means noon.
+function parseReminderTime(text) {
+  const clean = String(text || '').replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x0966)).toLowerCase();
+  const match = clean.match(/(\d{1,2})(?::(\d{2}))?\s*(baje|bje|am|pm)?/);
+  if (!match) return null;
+  let hour = Number(match[1]);
+  const minute = match[2] ? Number(match[2]) : 0;
+  if (hour > 23 || minute > 59) return null;
+  const suffix = match[3] === 'am' || match[3] === 'pm' ? match[3] : null; // "baje" is not am or pm
+  if (suffix === 'pm' && hour < 12) hour += 12;
+  if (suffix === 'am' && hour === 12) hour = 0;
+  if (!suffix) {
+    if (hour >= 1 && hour <= 6) hour += 12;
+    if (hour === 12) hour = 12;
+  }
+  return { hour, minute };
+}
+
+// The next time a reminder should fire, from now.
+function nextReminderTime(hour, minute, from = new Date()) {
+  const next = new Date(from);
+  next.setHours(hour, minute, 0, 0);
+  if (next.getTime() <= from.getTime()) next.setDate(next.getDate() + 1);
+  return next.getTime();
+}
+
+// True when the sentence asks to set a reminder: a reminder word and a time.
+function isReminderRequest(text) {
+  const clean = ` ${String(text || '').toLowerCase().replace(/[^\p{L}\p{N}\s:]/gu, ' ').replace(/\s+/g, ' ').trim()} `;
+  const hasWord = REMINDER_WORDS.some((w) => clean.includes(` ${w} `));
+  // "roz 7 baje padhai" is also a reminder: a daily word plus a study or task word.
+  const dailyTask = ['roz', 'daily', 'har din'].some((w) => clean.includes(w))
+    && ['padhai', 'study', 'revision', 'dawai', 'kaam', 'task'].some((w) => clean.includes(` ${w} `));
+  return (hasWord || dailyTask) && parseReminderTime(text) !== null;
+}
+
+// Creates a reminder from a spoken or typed sentence, and confirms it.
+function addReminderFromText(text) {
+  const time = parseReminderTime(text);
+  const clean = ` ${String(text || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()} `;
+  const daily = ['roz', 'daily', 'har din'].some((w) => clean.includes(` ${w} `) || clean.includes(w));
+  const subjectWords = String(text || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').split(/\s+/)
+    .filter((w) => w && !REMINDER_FILLER.includes(w) && !/^\d+$/.test(w));
+  const subject = subjectWords.join(' ') || 'Padhai';
+  const reminder = {
+    id: String(Date.now()) + Math.random().toString(36).slice(2, 6),
+    subject: subject.charAt(0).toUpperCase() + subject.slice(1),
+    hour: time.hour,
+    minute: time.minute,
+    daily,
+    nextAt: nextReminderTime(time.hour, time.minute),
+  };
+  saveReminders([...loadReminders(), reminder]);
+  const when = `${String(time.hour).padStart(2, '0')}:${String(time.minute).padStart(2, '0')}`;
+  const message = `${reminder.subject} ka reminder ${daily ? 'roz' : 'aaj'} ${when} baje set ho gaya.`;
+  addBubble('assistant', message);
+  speak(message);
+  renderView('feature');
+  return reminder;
+}
+
+function deleteReminder(id) {
+  saveReminders(loadReminders().filter((r) => r.id !== id));
+  renderView('feature');
+}
+
+// Fires every reminder whose time has come. Runs while the page is open.
+function checkReminders() {
+  const now = Date.now();
+  const list = loadReminders();
+  let changed = false;
+  for (const r of list) {
+    if (r.nextAt && now >= r.nextAt) {
+      const message = `Yaad dilana: ${r.subject}. Abhi ka time hai.`;
+      toast(message, 'good');
+      addBubble('assistant', message);
+      speak(message);
+      if (r.daily) {
+        r.nextAt = nextReminderTime(r.hour, r.minute, new Date(now + 60000));
+      } else {
+        r.nextAt = 0; // one-time reminder: done
+      }
+      changed = true;
+    }
+  }
+  if (changed) {
+    saveReminders(list);
+    if (route().feature.id === 'f-5') renderView('feature');
+  }
+}
+
+function startReminderLoop() {
+  setInterval(checkReminders, 15000);
+}
+
+function renderStudy() {
+  const input = el('input', {
+    attrs: { type: 'text', maxlength: '120', placeholder: 'Jaise: roz 7 baje padhai, ya 5 baje maths revision', 'aria-label': 'Reminder in your words' },
+  });
+  const form = el('form', { className: 'card inline-form' }, [
+    el('div', { className: 'card-head' }, [el('h2', { text: 'Naya reminder set karein' })]),
+    el('div', { className: 'form-row' }, [input, el('button', { className: 'btn primary', text: 'Set reminder', attrs: { type: 'submit' } })]),
+    el('p', { className: 'muted', text: 'Time ke saath likhein, jaise "7 baje" ya "7:30 pm". "roz" likhne par ye har din aayega.' }),
+  ]);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!isReminderRequest(text)) {
+      toast('Time bhi likhein, jaise "roz 7 baje padhai".', 'warn');
+      return;
+    }
+    addReminderFromText(text);
+  });
+
+  const list = loadReminders().filter((r) => r.nextAt !== 0 || r.daily);
+  const rows = list.map((r) => el('li', { className: 'row' }, [
+    el('div', { className: 'badge', text: r.daily ? 'R' : '1', attrs: { 'aria-hidden': 'true' } }),
+    el('div', { className: 'info' }, [
+      el('div', { className: 'title', text: r.subject }),
+      el('div', { className: 'meta', text: `${String(r.hour).padStart(2, '0')}:${String(r.minute).padStart(2, '0')} · ${r.daily ? 'Roz' : 'Ek baar'}` }),
+    ]),
+    el('button', {
+      className: 'del', text: '🗑',
+      attrs: { type: 'button', 'aria-label': `Delete reminder: ${r.subject}` },
+      onClick: () => deleteReminder(r.id),
+    }),
+  ]));
+
+  $('feature-page').replaceChildren(...[
+    el('p', { className: 'eyebrow', text: 'Feature 5 of 15' }),
+    el('h1', { text: 'Study and Task Reminders by Voice' }),
+    el('p', { className: 'lede', text: 'Padhai aur roz ke kaam ke reminder bolkar ya likhkar set karein. Time aane par app yaad dilayega.' }),
+    form,
+    el('div', { className: 'card' }, [
+      el('h2', { text: 'Aapke reminders' }),
+      rows.length ? el('ul', { className: 'rows' }, rows) : el('p', { className: 'empty', text: 'Abhi koi reminder nahi hai.' }),
+    ]),
+  ]);
+}
+
 function renderView(view) {
   const jobs = {
     voice: renderGlance,
@@ -1447,5 +1615,6 @@ api('/api/speech-status')
 if (!$('thread').children.length) {
   $('thread').append(el('p', { className: 'placeholder', text: 'Tap Start conversation, then just talk. Or type a command below.' }));
 }
+startReminderLoop();
 refreshStatus();
 showView();
