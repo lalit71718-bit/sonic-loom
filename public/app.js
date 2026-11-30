@@ -24,6 +24,7 @@ const FEATURES = [
   ...Array.from({ length: 14 }, (_, i) => ({ id: `f-${i + 2}`, name: `Feature ${i + 2}`, icon: '✨', group: 'MORE FEATURES', children: [] })),
 ];
 const BOL_VIEWS = FEATURES[0].children.map((c) => c.view);
+FEATURES[1].name = 'Zero-Hunting Launcher'; // Feature 2 is the first Voice App-Bridge feature (payments first)
 const expanded = new Set(['bolkhata']); // which features are open in the sidebar
 
 const storage = {
@@ -419,7 +420,7 @@ async function handle(rawText) {
     if (state.pendingCommand) {
       const word = text.toLowerCase();
       if (/\b(haan|ha|han|yes|theek|ok|sahi|kar do|save)\b/.test(word)) {
-        await confirmTrust();
+        await confirmTrust(false); // by voice: a pay request still needs the button tap
         return;
       }
       if (/\b(nahi|no|cancel|badlo|ruko|mat)\b/.test(word)) {
@@ -696,7 +697,16 @@ async function runAndRefresh(text) {
 
 function openTrust(result, text) {
   state.pendingCommand = { text, result };
-  $('trust-summary').textContent = result.message;
+  if (result.type === 'pay') {
+    const payee = getPayee(result.name);
+    $('trust-summary').textContent = payee
+      ? `${result.message} UPI: ${payee.upi}`
+      : `${result.message} Is naam ka UPI ID pehle Zero-Hunting Launcher page par save karein.`;
+    $('trust-yes').textContent = '✓ Haan, UPI app kholo';
+  } else {
+    $('trust-summary').textContent = result.message;
+    $('trust-yes').textContent = '✓ Haan, sahi hai';
+  }
   if (!$('trust').open) $('trust').showModal();
 }
 
@@ -705,9 +715,32 @@ function closeTrust() {
   if ($('trust').open) $('trust').close();
 }
 
-async function confirmTrust() {
+// byButton is false when the answer came by voice. Browsers open the UPI app only after a tap.
+async function confirmTrust(byButton = true) {
   const pending = state.pendingCommand;
   if (!pending) return;
+
+  if (pending.result.type === 'pay') {
+    if (!byButton) {
+      const message = 'Neeche button dabakar UPI app kholiye.';
+      addBubble('assistant', message);
+      speak(message);
+      return;
+    }
+    const payee = getPayee(pending.result.name);
+    closeTrust();
+    if (!payee) {
+      const message = 'Pehle is naam ka UPI ID save karein.';
+      addBubble('assistant', message);
+      toast(message, 'warn');
+      speak(message);
+      return;
+    }
+    addBubble('assistant', `${capitalise(payee.name)} ko ₹${pending.result.amount}. UPI app khul rahi hai.`);
+    window.location.href = upiLink(payee.upi, payee.name, pending.result.amount);
+    return;
+  }
+
   closeTrust();
   try {
     const result = await api('/api/command', { method: 'POST', body: { text: pending.text, confirm: true } });
@@ -728,7 +761,7 @@ function cancelTrust() {
   speak(message);
 }
 
-$('trust-yes').addEventListener('click', confirmTrust);
+$('trust-yes').addEventListener('click', () => confirmTrust(true));
 $('trust-no').addEventListener('click', cancelTrust);
 $('trust').addEventListener('cancel', () => { state.pendingCommand = null; });
 
@@ -878,11 +911,94 @@ function renderNav(r) {
 }
 
 function renderFeature(feature) {
+  if (feature.id === 'f-2') return renderLauncher();
   $('feature-page').replaceChildren(
     el('p', { className: 'eyebrow', text: 'Feature' }),
     el('h1', { text: feature.name }),
     el('div', { className: 'card coming' }, [
       el('p', { className: 'lede', text: 'This feature is ready for its own section. Tell me what it should do and it will be built here.' }),
+    ]),
+  );
+}
+
+// ---------- Zero-Hunting Launcher (Feature 2): pay by voice through the UPI app ----------
+// Payee UPI IDs are kept on this device only (localStorage), never on the server.
+
+const PAYEES_KEY = 'bk-payees';
+
+function loadPayees() {
+  try { return JSON.parse(localStorage.getItem(PAYEES_KEY) || '{}'); } catch { return {}; }
+}
+
+function savePayees(map) {
+  try {
+    localStorage.setItem(PAYEES_KEY, JSON.stringify(map));
+  } catch {
+    toast('Could not save on this device.', 'warn');
+  }
+}
+
+function getPayee(name) {
+  return loadPayees()[String(name || '').trim().toLowerCase()] || null;
+}
+
+// The UPI link that opens the user's UPI app with the receiver and amount already filled in.
+function upiLink(upi, name, amount) {
+  const enc = (value) => encodeURIComponent(value).replace(/%40/g, '@');
+  return `upi://pay?pa=${enc(upi)}&pn=${enc(name)}&am=${Number(amount)}&cu=INR&tn=${enc('Bol Khata payment')}`;
+}
+
+function renderLauncher() {
+  const payees = loadPayees();
+  const rows = Object.values(payees).map((p) => el('li', { className: 'row' }, [
+    el('div', { className: 'badge', text: capitalise(p.name).slice(0, 2).toUpperCase(), attrs: { 'aria-hidden': 'true' } }),
+    el('div', { className: 'info' }, [el('div', { className: 'title', text: capitalise(p.name) }), el('div', { className: 'meta', text: p.upi })]),
+    el('button', {
+      className: 'del', text: '🗑',
+      attrs: { type: 'button', 'aria-label': `Remove ${p.name}` },
+      onClick: () => {
+        const map = loadPayees();
+        delete map[p.name.trim().toLowerCase()];
+        savePayees(map);
+        renderLauncher();
+      },
+    }),
+  ]));
+
+  const nameInput = el('input', { attrs: { type: 'text', maxlength: '40', placeholder: 'Name, e.g. Ramesh', 'aria-label': 'Payee name', required: '' } });
+  const upiInput = el('input', { attrs: { type: 'text', placeholder: 'UPI ID, e.g. ramesh@ybl', 'aria-label': 'UPI ID', required: '' } });
+  const addForm = el('form', { className: 'card inline-form' }, [
+    el('div', { className: 'card-head' }, [el('h2', { text: 'Add a payee' })]),
+    el('div', { className: 'form-row' }, [nameInput, upiInput, el('button', { className: 'btn primary', text: 'Save', attrs: { type: 'submit' } })]),
+  ]);
+  addForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const name = nameInput.value.trim();
+    const upi = upiInput.value.trim();
+    if (!name) return;
+    if (!/^[\w.-]+@[\w.-]+$/.test(upi)) {
+      toast('UPI ID looks wrong. Example: ramesh@ybl', 'warn');
+      return;
+    }
+    const map = loadPayees();
+    map[name.toLowerCase()] = { name, upi };
+    savePayees(map);
+    toast('Payee saved.', 'good');
+    renderLauncher();
+  });
+
+  $('feature-page').replaceChildren(
+    el('p', { className: 'eyebrow', text: 'Feature 2' }),
+    el('h1', { text: 'Zero-Hunting Launcher' }),
+    el('p', { className: 'lede', text: 'Say what you want. The app opens the right app for you. You tap once and approve with your fingerprint or PIN.' }),
+    el('div', { className: 'card' }, [
+      el('h2', { text: 'Pay by voice' }),
+      el('p', { className: 'lede', text: 'Save the receiver\'s UPI ID below. Then say "Ramesh ko 250 rupaye bhejo" in Start conversation.' }),
+    ]),
+    addForm,
+    el('div', { className: 'card' }, [
+      el('div', { className: 'card-head' }, [el('h2', { text: 'Saved payees' })]),
+      rows.length ? el('ul', { className: 'rows' }, rows) : el('p', { className: 'empty', text: 'No payees yet. Add one above.' }),
     ]),
   );
 }

@@ -157,6 +157,13 @@ function runCommand(text, options = {}) {
       if (balance < 0) message = `${name} ka ₹${-balance} advance hai.`;
       return { type: 'balance', customer: cmd.customer, balance, message };
     }
+    case 'pay': {
+      // Nothing is stored here. The phone opens the UPI app, where the payment is approved (PIN or fingerprint).
+      return {
+        type: 'pay', preview: true, name: cmd.name, amount: cmd.amount,
+        message: `${capitalise(cmd.name)} ko ₹${cmd.amount} bhejun? Ye aapki UPI app mein khulega, wahan fingerprint ya PIN se confirm karein.`,
+      };
+    }
     case 'udhaar': {
       // Money is only written after the shopkeeper confirms. Until then, return a preview.
       if (!options.confirm) {
