@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/parse.test.js test/commands.test.js test/transcribe.test.js test/languages.test.js test/schemes.test.js"
+    "test": "node --test test/parse.test.js test/commands.test.js test/transcribe.test.js test/languages.test.js test/schemes.test.js test/farmhelp.test.js"
   },
   "license": "MIT"
 }

@@ -9,6 +9,7 @@ const { parseCommand } = require('./lib/commands');
 const { balanceFor, lastEntryOn, describeEntry, capitalise } = require('./lib/ledger');
 const { speechEnabled, transcribe } = require('./lib/transcribe');
 const { isSchemeQuestion, parseProfile, matchSchemes, summaryMessage, sanitizeProfile } = require('./lib/schemes');
+const { askFarmHelp, farmKeyReady } = require('./lib/farmhelp');
 
 const PORT = Number(process.env.PORT) || 3001;
 const HOST = '0.0.0.0';
@@ -215,6 +216,17 @@ async function handleApi(req, res, url) {
     const date = searchParams.get('date') || todayISO();
     const day = entries.filter((e) => e.date === date);
     return send(res, 200, { date, entries: day, summary: summarize(day) });
+  }
+
+  // Kisan Sahayak: farming questions answered by Gemini. The key stays on the server.
+  if (req.method === 'POST' && pathname === '/api/farm-help') {
+    if (!farmKeyReady()) return send(res, 503, { error: 'Kisan Sahayak is not set up yet. Ask the app owner to add GEMINI_API_KEY.' });
+    const body = await readBody(req);
+    try {
+      return send(res, 200, await askFarmHelp(body.text || body.question));
+    } catch (err) {
+      return send(res, err.code === 'EMPTY' ? 400 : 502, { error: err.message });
+    }
   }
 
   // Scheme finder form: a profile (occupation, age, income, gender, state) or a sentence.

@@ -29,6 +29,8 @@ FEATURES[2].name = 'Raksha SOS'; // Feature 3: emergency help (frontend only)
 // Features 2 and 3 are built, so they sit in their own group. Features 4 to 15 are planned.
 FEATURES[1].group = 'FEATURES';
 FEATURES[2].group = 'FEATURES';
+FEATURES[3].name = 'Kisan Sahayak'; // Feature 4: farming questions answered by Gemini (server-side key)
+FEATURES[3].group = 'FEATURES';
 const expanded = new Set(['bolkhata']); // which features are open in the sidebar
 
 const storage = {
@@ -474,6 +476,12 @@ async function handle(rawText) {
       closeConfirm(); // anything else is a new command
     }
 
+    // A farming question (a farm word plus a question word) goes to Kisan Sahayak, not to the shop ledger.
+    if (isFarmQuestion(text)) {
+      await askFarmAndSpeak(text);
+      return;
+    }
+
     const result = await api('/api/command', { method: 'POST', body: { text } });
     if (result.type === 'schemes') {
       state.lastSchemes = result;
@@ -916,6 +924,7 @@ function renderNav(r) {
 function renderFeature(feature) {
   if (feature.id === 'f-2') return renderSchemeFinder();
   if (feature.id === 'f-3') return renderRaksha();
+  if (feature.id === 'f-4') return renderFarmHelp();
   const number = FEATURES.indexOf(feature) + 1;
   $('feature-page').replaceChildren(
     el('p', { className: 'eyebrow', text: `Feature ${number} of ${FEATURES.length} · Coming soon` }),
@@ -1190,6 +1199,83 @@ function renderRaksha() {
 }
 
 $('sos-exit').addEventListener('click', deactivateSos);
+
+// ---------- Kisan Sahayak (Feature 4): farming questions answered by Gemini on the server ----------
+
+const FARM_WORDS = ['fasal', 'kheti', 'kisan', 'khet', 'beej', 'khad', 'keeda', 'sinchai', 'peelapan', 'gehu', 'dhan', 'makka',
+  'bimari', 'mitti', 'paudha', 'फसल', 'खेती', 'किसान', 'खेत', 'बीज', 'खाद', 'कीड़ा', 'सिंचाई', 'पीलापन', 'गेहूं', 'धान', 'मक्का',
+  'बीमारी', 'मिट्टी', 'पौधा'];
+const FARM_QUESTION_WORDS = ['kya', 'kaise', 'kab', 'kyon', 'kyun', 'karun', 'karu', 'kaun', 'bataiye', 'batao', 'kaunsi',
+  'क्या', 'कैसे', 'कब', 'क्यों', 'करूं', 'कौन', 'बताइए', 'बताओ', 'कौनसी'];
+
+// True when the sentence has a farming word and a question word, so it is a farming question.
+function isFarmQuestion(text) {
+  const clean = ` ${String(text || '').toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()} `;
+  return FARM_WORDS.some((w) => clean.includes(` ${w} `)) && FARM_QUESTION_WORDS.some((w) => clean.includes(` ${w} `));
+}
+
+async function askFarmAndSpeak(text) {
+  addBubble('assistant', 'Kisan Sahayak jawab dhoondh raha hai…');
+  try {
+    const result = await api('/api/farm-help', { method: 'POST', body: { text } });
+    state.farmAnswer = { question: text, answer: result.answer };
+    addBubble('assistant', result.answer);
+    if (route().feature.id === 'f-4') renderView('feature');
+    speak(result.answer.slice(0, 400));
+  } catch (err) {
+    addBubble('assistant', err.message);
+    speak(err.message);
+  }
+}
+
+function renderFarmHelp() {
+  const input = el('textarea', {
+    attrs: { rows: '3', maxlength: '500', placeholder: 'Jaise: meri gehu ki fasal mein peelapan hai, kya karun?', 'aria-label': 'Your farming question' },
+  });
+  const ask = el('button', { className: 'btn primary', text: 'Poochhein', attrs: { type: 'submit' } });
+  const form = el('form', { className: 'card inline-form' }, [
+    el('div', { className: 'card-head' }, [el('h2', { text: 'Kheti ka sawal poochhein' })]),
+    input,
+    el('div', {}, [ask]),
+  ]);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const question = input.value.trim();
+    if (!question) {
+      toast('Sawal likhein.', 'warn');
+      return;
+    }
+    ask.disabled = true;
+    try {
+      const result = await api('/api/farm-help', { method: 'POST', body: { text: question } });
+      state.farmAnswer = { question, answer: result.answer };
+      renderFarmHelp();
+      speak(result.answer.slice(0, 400));
+    } catch (err) {
+      toast(err.message, 'error');
+      ask.disabled = false;
+    }
+  });
+
+  const last = state.farmAnswer;
+  $('feature-page').replaceChildren(...[
+    el('p', { className: 'eyebrow', text: 'Feature 4 of 15' }),
+    el('h1', { text: 'Kisan Sahayak' }),
+    el('p', { className: 'lede', text: 'Kheti ka sawal bolein ya likhein. Main simple Hinglish mein jawab dunga. Pesticide ya khad ki dose ke liye hamesha product ka label aur KVK ki salah lein.' }),
+    form,
+    last ? el('div', { className: 'card' }, [
+      el('h2', { text: 'Aapka sawal' }),
+      el('p', { text: last.question }),
+      el('h2', { text: 'Jawab' }),
+      el('p', { className: 'farm-answer', text: last.answer }),
+    ]) : null,
+    el('div', { className: 'card' }, [
+      el('h2', { text: 'Kisan Call Centre' }),
+      el('p', { className: 'lede', text: 'Free salah ke liye call karein.' }),
+      el('a', { className: 'btn accent', text: 'Call 1800-180-1551', attrs: { href: 'tel:18001801551' } }),
+    ]),
+  ].filter(Boolean));
+}
 
 function renderView(view) {
   const jobs = {
