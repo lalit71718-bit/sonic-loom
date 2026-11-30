@@ -314,7 +314,7 @@ const server = http.createServer(async (req, res) => {
 
 if (require.main === module) {
   server.listen(PORT, HOST, () => {
-    console.log(`Bol Khata running at http://localhost:${PORT}`);
+    console.log(`sonic-loom running at http://localhost:${PORT}`);
   });
 }
 

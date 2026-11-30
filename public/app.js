@@ -11,7 +11,7 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 // Add the other features to this list; each one gets its own page automatically.
 const FEATURES = [
   {
-    id: 'bolkhata', name: 'Bol Khata', icon: '📒', group: 'OVERVIEW',
+    id: 'bolkhata', name: 'sonic-loom', icon: '📒', group: 'OVERVIEW',
     children: [
       { view: 'voice', name: 'Conversation', icon: '🎙️' },
       { view: 'today', name: "Today's sales", icon: '🧾' },
@@ -102,7 +102,7 @@ async function api(path, options = {}) {
       body: options.body ? JSON.stringify(options.body) : undefined,
     });
   } catch {
-    throw new Error('Cannot reach the Bol Khata server. Start it with "docker compose up" or "npm start".');
+    throw new Error('Cannot reach the sonic-loom server. Start it with "docker compose up" or "npm start".');
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
@@ -873,7 +873,7 @@ function currentView() {
 }
 
 function viewName(view) {
-  return FEATURES[0].children.find((c) => c.view === view)?.name || 'Bol Khata';
+  return FEATURES[0].children.find((c) => c.view === view)?.name || 'sonic-loom';
 }
 
 function showView() {
@@ -884,7 +884,7 @@ function showView() {
   renderNav(r);
   updateBell();
   closeMenu();
-  document.title = `${r.view === 'feature' ? r.feature.name : viewName(r.view)} · Bol Khata`;
+  document.title = `${r.view === 'feature' ? r.feature.name : viewName(r.view)} · sonic-loom`;
   renderView(r.view);
 }
 
@@ -940,7 +940,7 @@ function renderFeature(feature) {
     el('h1', { text: feature.name }),
     el('div', { className: 'card coming' }, [
       el('p', { className: 'lede', text: 'This feature is planned and not built yet. It will open here when it is ready.' }),
-      el('p', { className: 'muted', text: 'Built so far: Bol Khata (Feature 1), Sarkari Yojana Mitra (Feature 2), Raksha SOS (Feature 3).' }),
+      el('p', { className: 'muted', text: 'Built so far: sonic-loom (Feature 1), Sarkari Yojana Mitra (Feature 2), Raksha SOS (Feature 3).' }),
     ]),
   );
 }
