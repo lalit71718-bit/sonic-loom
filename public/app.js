@@ -1018,8 +1018,26 @@ function renderLauncher() {
   const nameInput = el('input', { attrs: { type: 'text', maxlength: '40', placeholder: 'Name, e.g. Ramesh', 'aria-label': 'Name', required: '' } });
   const upiInput = el('input', { attrs: { type: 'text', placeholder: 'UPI ID (for paying), e.g. ramesh@ybl', 'aria-label': 'UPI ID' } });
   const phoneInput = el('input', { attrs: { type: 'tel', placeholder: 'WhatsApp number, e.g. 919876543210', 'aria-label': 'WhatsApp number' } });
+  // Fill the name and number from the phone's contacts (Android Chrome only). The user picks the contact.
+  const supportsPicker = 'contacts' in navigator && 'ContactsManager' in window;
+  const pickFromContacts = async () => {
+    try {
+      const [contact] = await navigator.contacts.select(['name', 'tel'], { multiple: false });
+      if (!contact) return;
+      if (contact.name && contact.name[0]) nameInput.value = contact.name[0];
+      if (contact.tel && contact.tel[0]) phoneInput.value = contact.tel[0];
+      toast('Contact filled in. Check it, then tap Save.', 'good');
+    } catch {
+      toast('No contact was picked.', 'warn');
+    }
+  };
+  const pickRow = supportsPicker
+    ? el('button', { className: 'btn ghost', text: '📇 Pick from phone contacts', attrs: { type: 'button' }, onClick: pickFromContacts })
+    : el('p', { className: 'lede', text: 'Picking from contacts works on Android Chrome. Type the name and number instead.' });
+
   const addForm = el('form', { className: 'card inline-form' }, [
     el('div', { className: 'card-head' }, [el('h2', { text: 'Add a person' })]),
+    pickRow,
     el('div', { className: 'form-row' }, [nameInput, upiInput, phoneInput]),
     el('div', {}, [el('button', { className: 'btn primary', text: 'Save', attrs: { type: 'submit' } })]),
   ]);
@@ -1027,7 +1045,9 @@ function renderLauncher() {
     event.preventDefault();
     const name = nameInput.value.trim();
     const upi = upiInput.value.trim();
-    const phone = phoneInput.value.replace(/\D/g, '');
+    // Phone numbers are stored as digits with the country code: "98765 43210" -> "919876543210".
+    let phone = phoneInput.value.replace(/\D/g, '');
+    if (phone.length === 10) phone = `91${phone}`;
     if (!name) return;
     if (!upi && !phone) {
       toast('Add a UPI ID, a WhatsApp number, or both.', 'warn');
