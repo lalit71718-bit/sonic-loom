@@ -1,5 +1,5 @@
 {
-  "name": "bol-khata",
+  "name": "sonic-loom",
   "version": "1.0.0",
   "description": "Voice-first ledger for small shops in India. Speak a sale, save it to the khata.",
   "main": "server.js",
