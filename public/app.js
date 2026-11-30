@@ -695,14 +695,29 @@ async function runAndRefresh(text) {
 
 // ---------- trust card: udhaar and payments are confirmed before they are saved ----------
 
+const LAUNCH_LABELS = {
+  call: '✓ Haan, call karo',
+  whatsapp: '✓ Haan, WhatsApp kholo',
+  maps: '✓ Haan, Maps kholo',
+  gov: '✓ Haan, website kholo',
+};
+
 function openTrust(result, text) {
   state.pendingCommand = { text, result };
   if (result.type === 'pay') {
     const payee = getPayee(result.name);
-    $('trust-summary').textContent = payee
+    $('trust-summary').textContent = payee && payee.upi
       ? `${result.message} UPI: ${payee.upi}`
       : `${result.message} Is naam ka UPI ID pehle Zero-Hunting Launcher page par save karein.`;
     $('trust-yes').textContent = '✓ Haan, UPI app kholo';
+  } else if (result.type === 'launch') {
+    let summary = result.message;
+    if (result.kind === 'whatsapp') {
+      const payee = getPayee(result.name);
+      if (!payee || !payee.phone) summary += ' Is naam ka WhatsApp number pehle Zero-Hunting Launcher page par save karein.';
+    }
+    $('trust-summary').textContent = summary;
+    $('trust-yes').textContent = LAUNCH_LABELS[result.kind] || '✓ Haan';
   } else {
     $('trust-summary').textContent = result.message;
     $('trust-yes').textContent = '✓ Haan, sahi hai';
@@ -729,7 +744,7 @@ async function confirmTrust(byButton = true) {
     }
     const payee = getPayee(pending.result.name);
     closeTrust();
-    if (!payee) {
+    if (!payee || !payee.upi) {
       const message = 'Pehle is naam ka UPI ID save karein.';
       addBubble('assistant', message);
       toast(message, 'warn');
@@ -739,6 +754,40 @@ async function confirmTrust(byButton = true) {
     addBubble('assistant', `${capitalise(payee.name)} ko ₹${pending.result.amount}. UPI app khul rahi hai.`);
     window.location.href = upiLink(payee.upi, payee.name, pending.result.amount);
     return;
+  }
+
+  if (pending.result.type === 'launch') {
+    const r = pending.result;
+    if (!byButton) {
+      const message = 'Neeche button dabakar khulne dijiye.';
+      addBubble('assistant', message);
+      speak(message);
+      return;
+    }
+    closeTrust();
+    if (r.kind === 'call') {
+      addBubble('assistant', `${r.label} (${r.number}) ko call kar rahe hain.`);
+      window.location.href = `tel:${r.number}`;
+      return;
+    }
+    if (r.kind === 'maps' || r.kind === 'gov') {
+      addBubble('assistant', r.kind === 'maps' ? 'Google Maps khul raha hai.' : `${r.name} khul rahi hai.`);
+      window.open(r.url, '_blank', 'noopener');
+      return;
+    }
+    if (r.kind === 'whatsapp') {
+      const payee = getPayee(r.name);
+      if (!payee || !payee.phone) {
+        const message = 'Pehle is naam ka WhatsApp number save karein.';
+        addBubble('assistant', message);
+        toast(message, 'warn');
+        speak(message);
+        return;
+      }
+      addBubble('assistant', `${capitalise(payee.name)} ko WhatsApp par message khul raha hai.`);
+      window.open(`https://wa.me/${payee.phone}?text=${encodeURIComponent(r.text)}`, '_blank', 'noopener');
+      return;
+    }
   }
 
   closeTrust();
@@ -952,7 +1001,7 @@ function renderLauncher() {
   const payees = loadPayees();
   const rows = Object.values(payees).map((p) => el('li', { className: 'row' }, [
     el('div', { className: 'badge', text: capitalise(p.name).slice(0, 2).toUpperCase(), attrs: { 'aria-hidden': 'true' } }),
-    el('div', { className: 'info' }, [el('div', { className: 'title', text: capitalise(p.name) }), el('div', { className: 'meta', text: p.upi })]),
+    el('div', { className: 'info' }, [el('div', { className: 'title', text: capitalise(p.name) }), el('div', { className: 'meta', text: [p.upi, p.phone && `WhatsApp ${p.phone}`].filter(Boolean).join(' · ') || 'No details' })]),
     el('button', {
       className: 'del', text: '🗑',
       attrs: { type: 'button', 'aria-label': `Remove ${p.name}` },
@@ -965,23 +1014,30 @@ function renderLauncher() {
     }),
   ]));
 
-  const nameInput = el('input', { attrs: { type: 'text', maxlength: '40', placeholder: 'Name, e.g. Ramesh', 'aria-label': 'Payee name', required: '' } });
-  const upiInput = el('input', { attrs: { type: 'text', placeholder: 'UPI ID, e.g. ramesh@ybl', 'aria-label': 'UPI ID', required: '' } });
+  const nameInput = el('input', { attrs: { type: 'text', maxlength: '40', placeholder: 'Name, e.g. Ramesh', 'aria-label': 'Name', required: '' } });
+  const upiInput = el('input', { attrs: { type: 'text', placeholder: 'UPI ID (for paying), e.g. ramesh@ybl', 'aria-label': 'UPI ID' } });
+  const phoneInput = el('input', { attrs: { type: 'tel', placeholder: 'WhatsApp number, e.g. 919876543210', 'aria-label': 'WhatsApp number' } });
   const addForm = el('form', { className: 'card inline-form' }, [
-    el('div', { className: 'card-head' }, [el('h2', { text: 'Add a payee' })]),
-    el('div', { className: 'form-row' }, [nameInput, upiInput, el('button', { className: 'btn primary', text: 'Save', attrs: { type: 'submit' } })]),
+    el('div', { className: 'card-head' }, [el('h2', { text: 'Add a person' })]),
+    el('div', { className: 'form-row' }, [nameInput, upiInput, phoneInput]),
+    el('div', {}, [el('button', { className: 'btn primary', text: 'Save', attrs: { type: 'submit' } })]),
   ]);
   addForm.addEventListener('submit', (event) => {
     event.preventDefault();
     const name = nameInput.value.trim();
     const upi = upiInput.value.trim();
+    const phone = phoneInput.value.replace(/\D/g, '');
     if (!name) return;
-    if (!/^[\w.-]+@[\w.-]+$/.test(upi)) {
+    if (!upi && !phone) {
+      toast('Add a UPI ID, a WhatsApp number, or both.', 'warn');
+      return;
+    }
+    if (upi && !/^[\w.-]+@[\w.-]+$/.test(upi)) {
       toast('UPI ID looks wrong. Example: ramesh@ybl', 'warn');
       return;
     }
     const map = loadPayees();
-    map[name.toLowerCase()] = { name, upi };
+    map[name.toLowerCase()] = { name, upi, phone };
     savePayees(map);
     toast('Payee saved.', 'good');
     renderLauncher();

@@ -8,6 +8,7 @@ const { parseSale, summarize } = require('./lib/parse');
 const { parseCommand } = require('./lib/commands');
 const { balanceFor, lastEntryOn, describeEntry, capitalise } = require('./lib/ledger');
 const { speechEnabled, transcribe } = require('./lib/transcribe');
+const { parseLaunch } = require('./lib/launcher');
 
 const PORT = Number(process.env.PORT) || 3001;
 const HOST = '0.0.0.0';
@@ -130,6 +131,10 @@ function addEntry(fields) {
 
 // Runs a spoken command. Plain sales are returned for the user to confirm, not saved here.
 function runCommand(text, options = {}) {
+  // Zero-Hunting Launcher: WhatsApp, maps, helplines and government sites. Only prepares the action.
+  const launch = parseLaunch(text);
+  if (launch) return { type: 'launch', preview: true, ...launch };
+
   const cmd = parseCommand(text);
   const date = todayISO();
 
