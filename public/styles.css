@@ -231,7 +231,7 @@ main:focus { outline: none; }
 .segmented button { font: inherit; font-size: 0.9rem; font-weight: 700; min-height: 36px; padding: 6px 14px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer; }
 .segmented button[aria-checked="true"] { background: var(--ink); color: var(--bg); }
 
-input[type="text"], input[type="number"], input[type="search"], textarea {
+input[type="text"], input[type="number"], input[type="search"], input[type="tel"], select, textarea {
   font: inherit; font-size: 16px; color: var(--ink);
   background: var(--surface-2); border: 1px solid var(--line);
   border-radius: var(--radius-sm); padding: 12px 14px; width: 100%; min-width: 0;
@@ -442,6 +442,13 @@ fieldset.kind input { accent-color: var(--ink); width: 18px; height: 18px; }
 
 /* ---------- feature placeholder ---------- */
 .coming { margin-top: 4px; }
+
+/* government scheme cards (Sarkari Yojana Mitra) */
+.schemes { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.scheme { display: grid; gap: 6px; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2); }
+.scheme p { margin: 0; }
+.docs { margin: 0; padding-left: 20px; display: grid; gap: 2px; }
+details.card summary { cursor: pointer; font-weight: 700; }
 
 /* trust card for money actions: big, high-contrast buttons */
 .trust-summary { font-size: 1.25rem; font-weight: 700; line-height: 1.35; }

@@ -24,7 +24,7 @@ const FEATURES = [
   ...Array.from({ length: 14 }, (_, i) => ({ id: `f-${i + 2}`, name: `Feature ${i + 2}`, icon: '✨', group: 'MORE FEATURES', children: [] })),
 ];
 const BOL_VIEWS = FEATURES[0].children.map((c) => c.view);
-FEATURES[1].name = 'Zero-Hunting Launcher'; // Feature 2 is the first Voice App-Bridge feature (payments first)
+FEATURES[1].name = 'Sarkari Yojana Mitra'; // Feature 2: government schemes that may fit the person
 const expanded = new Set(['bolkhata']); // which features are open in the sidebar
 
 const storage = {
@@ -450,6 +450,13 @@ async function handle(rawText) {
     }
 
     const result = await api('/api/command', { method: 'POST', body: { text } });
+    if (result.type === 'schemes') {
+      state.lastSchemes = result;
+      addBubble('assistant', result.message);
+      speak(result.message);
+      if (route().feature.id === 'f-2') renderView('feature');
+      return;
+    }
     if (result.preview) {
       // Udhaar or payment: show the trust card and read it back before anything is saved.
       openTrust(result, text);
@@ -696,33 +703,10 @@ async function runAndRefresh(text) {
 
 // ---------- trust card: udhaar and payments are confirmed before they are saved ----------
 
-const LAUNCH_LABELS = {
-  call: '✓ Haan, call karo',
-  whatsapp: '✓ Haan, WhatsApp kholo',
-  maps: '✓ Haan, Maps kholo',
-  gov: '✓ Haan, website kholo',
-};
-
 function openTrust(result, text) {
   state.pendingCommand = { text, result };
-  if (result.type === 'pay') {
-    const payee = getPayee(result.name);
-    $('trust-summary').textContent = payee && payee.upi
-      ? `${result.message} UPI: ${payee.upi}`
-      : `${result.message} Is naam ka UPI ID pehle Zero-Hunting Launcher page par save karein.`;
-    $('trust-yes').textContent = '✓ Haan, UPI app kholo';
-  } else if (result.type === 'launch') {
-    let summary = result.message;
-    if (result.kind === 'whatsapp') {
-      const payee = getPayee(result.name);
-      if (!payee || !payee.phone) summary += ' Is naam ka WhatsApp number pehle Zero-Hunting Launcher page par save karein.';
-    }
-    $('trust-summary').textContent = summary;
-    $('trust-yes').textContent = LAUNCH_LABELS[result.kind] || '✓ Haan';
-  } else {
-    $('trust-summary').textContent = result.message;
-    $('trust-yes').textContent = '✓ Haan, sahi hai';
-  }
+  $('trust-summary').textContent = result.message;
+  $('trust-yes').textContent = '✓ Haan, sahi hai';
   if (!$('trust').open) $('trust').showModal();
 }
 
@@ -731,65 +715,9 @@ function closeTrust() {
   if ($('trust').open) $('trust').close();
 }
 
-// byButton is false when the answer came by voice. Browsers open the UPI app only after a tap.
 async function confirmTrust(byButton = true) {
   const pending = state.pendingCommand;
   if (!pending) return;
-
-  if (pending.result.type === 'pay') {
-    if (!byButton) {
-      const message = 'Neeche button dabakar UPI app kholiye.';
-      addBubble('assistant', message);
-      speak(message);
-      return;
-    }
-    const payee = getPayee(pending.result.name);
-    closeTrust();
-    if (!payee || !payee.upi) {
-      const message = 'Pehle is naam ka UPI ID save karein.';
-      addBubble('assistant', message);
-      toast(message, 'warn');
-      speak(message);
-      return;
-    }
-    addBubble('assistant', `${capitalise(payee.name)} ko ₹${pending.result.amount}. UPI app khul rahi hai.`);
-    window.location.href = upiLink(payee.upi, payee.name, pending.result.amount);
-    return;
-  }
-
-  if (pending.result.type === 'launch') {
-    const r = pending.result;
-    if (!byButton) {
-      const message = 'Neeche button dabakar khulne dijiye.';
-      addBubble('assistant', message);
-      speak(message);
-      return;
-    }
-    closeTrust();
-    if (r.kind === 'call') {
-      addBubble('assistant', `${r.label} (${r.number}) ko call kar rahe hain.`);
-      window.location.href = `tel:${r.number}`;
-      return;
-    }
-    if (r.kind === 'maps' || r.kind === 'gov') {
-      addBubble('assistant', r.kind === 'maps' ? 'Google Maps khul raha hai.' : `${r.name} khul rahi hai.`);
-      window.open(r.url, '_blank', 'noopener');
-      return;
-    }
-    if (r.kind === 'whatsapp') {
-      const payee = getPayee(r.name);
-      if (!payee || !payee.phone) {
-        const message = 'Pehle is naam ka WhatsApp number save karein.';
-        addBubble('assistant', message);
-        toast(message, 'warn');
-        speak(message);
-        return;
-      }
-      addBubble('assistant', `${capitalise(payee.name)} ko WhatsApp par message khul raha hai.`);
-      window.open(`https://wa.me/${payee.phone}?text=${encodeURIComponent(r.text)}`, '_blank', 'noopener');
-      return;
-    }
-  }
 
   closeTrust();
   try {
@@ -961,7 +889,7 @@ function renderNav(r) {
 }
 
 function renderFeature(feature) {
-  if (feature.id === 'f-2') return renderLauncher();
+  if (feature.id === 'f-2') return renderSchemeFinder();
   $('feature-page').replaceChildren(
     el('p', { className: 'eyebrow', text: 'Feature' }),
     el('h1', { text: feature.name }),
@@ -971,112 +899,70 @@ function renderFeature(feature) {
   );
 }
 
-// ---------- Zero-Hunting Launcher (Feature 2): pay by voice through the UPI app ----------
-// Payee UPI IDs are kept on this device only (localStorage), never on the server.
+// ---------- Sarkari Yojana Mitra (Feature 2): schemes that may fit the person ----------
+// The matching runs on the server (lib/schemes.js). Results are guidance; the official portal confirms eligibility.
 
-const PAYEES_KEY = 'bk-payees';
+const OCC_LABELS = { student: 'Student', farmer: 'Kisan (farmer)', shopkeeper: 'Dukandar (shop)', artisan: 'Karigar (artisan)', vendor: 'Thela / vendor', labour: 'Mazdoor (labour)' };
 
-function loadPayees() {
-  try { return JSON.parse(localStorage.getItem(PAYEES_KEY) || '{}'); } catch { return {}; }
+function schemeCard(s) {
+  return el('li', { className: 'scheme' }, [
+    el('div', { className: 'title', text: s.name }),
+    el('div', { className: 'meta', text: s.ministry }),
+    el('p', { text: s.benefit }),
+    el('p', { className: 'muted', text: s.note }),
+    el('strong', { text: 'Documents chahiye:' }),
+    el('ul', { className: 'docs' }, s.documents.map((d) => el('li', { text: d }))),
+    s.missing.length ? el('p', { className: 'muted', text: 'Ye jaankari bataane par pakka pata chalega: ' + s.missing.join(', ') }) : null,
+    el('div', {}, [el('a', { className: 'btn accent small', text: 'Official portal kholein', attrs: { href: s.portal, target: '_blank', rel: 'noopener' } })]),
+  ].filter(Boolean));
 }
 
-function savePayees(map) {
-  try {
-    localStorage.setItem(PAYEES_KEY, JSON.stringify(map));
-  } catch {
-    toast('Could not save on this device.', 'warn');
-  }
-}
-
-function getPayee(name) {
-  return loadPayees()[String(name || '').trim().toLowerCase()] || null;
-}
-
-// The UPI link that opens the user's UPI app with the receiver and amount already filled in.
-function upiLink(upi, name, amount) {
-  const enc = (value) => encodeURIComponent(value).replace(/%40/g, '@');
-  return `upi://pay?pa=${enc(upi)}&pn=${enc(name)}&am=${Number(amount)}&cu=INR&tn=${enc('Bol Khata payment')}`;
-}
-
-function renderLauncher() {
-  const payees = loadPayees();
-  const rows = Object.values(payees).map((p) => el('li', { className: 'row' }, [
-    el('div', { className: 'badge', text: capitalise(p.name).slice(0, 2).toUpperCase(), attrs: { 'aria-hidden': 'true' } }),
-    el('div', { className: 'info' }, [el('div', { className: 'title', text: capitalise(p.name) }), el('div', { className: 'meta', text: [p.upi, p.phone && `WhatsApp ${p.phone}`].filter(Boolean).join(' · ') || 'No details' })]),
-    el('button', {
-      className: 'del', text: '🗑',
-      attrs: { type: 'button', 'aria-label': `Remove ${p.name}` },
-      onClick: () => {
-        const map = loadPayees();
-        delete map[p.name.trim().toLowerCase()];
-        savePayees(map);
-        renderLauncher();
-      },
-    }),
-  ]));
-
-  const nameInput = el('input', { attrs: { type: 'text', maxlength: '40', placeholder: 'Name, e.g. Ramesh', 'aria-label': 'Name', required: '' } });
-  const upiInput = el('input', { attrs: { type: 'text', placeholder: 'UPI ID (for paying), e.g. ramesh@ybl', 'aria-label': 'UPI ID' } });
-  const phoneInput = el('input', { attrs: { type: 'tel', placeholder: 'WhatsApp number, e.g. 919876543210', 'aria-label': 'WhatsApp number' } });
-  // Fill the name and number from the phone's contacts (Android Chrome only). The user picks the contact.
-  const supportsPicker = 'contacts' in navigator && 'ContactsManager' in window;
-  const pickFromContacts = async () => {
-    try {
-      const [contact] = await navigator.contacts.select(['name', 'tel'], { multiple: false });
-      if (!contact) return;
-      if (contact.name && contact.name[0]) nameInput.value = contact.name[0];
-      if (contact.tel && contact.tel[0]) phoneInput.value = contact.tel[0];
-      toast('Contact filled in. Check it, then tap Save.', 'good');
-    } catch {
-      toast('No contact was picked.', 'warn');
-    }
-  };
-  const pickRow = supportsPicker
-    ? el('button', { className: 'btn ghost', text: '📇 Pick from phone contacts', attrs: { type: 'button' }, onClick: pickFromContacts })
-    : el('p', { className: 'lede', text: 'Picking from contacts works on Android Chrome. Type the name and number instead.' });
-
-  const addForm = el('form', { className: 'card inline-form' }, [
-    el('div', { className: 'card-head' }, [el('h2', { text: 'Add a person' })]),
-    pickRow,
-    el('div', { className: 'form-row' }, [nameInput, upiInput, phoneInput]),
-    el('div', {}, [el('button', { className: 'btn primary', text: 'Save', attrs: { type: 'submit' } })]),
+function renderSchemeFinder() {
+  const occupation = el('select', { attrs: { 'aria-label': 'Kaam' } }, [
+    el('option', { text: 'Kaam chunein', attrs: { value: '' } }),
+    ...Object.entries(OCC_LABELS).map(([value, label]) => el('option', { text: label, attrs: { value } })),
   ]);
-  addForm.addEventListener('submit', (event) => {
+  const age = el('input', { attrs: { type: 'number', min: '0', max: '120', placeholder: 'Umar (saal)', 'aria-label': 'Age' } });
+  const income = el('input', { attrs: { type: 'number', min: '0', placeholder: 'Saalana aay (₹)', 'aria-label': 'Yearly income' } });
+  const gender = el('select', { attrs: { 'aria-label': 'Gender' } }, [
+    el('option', { text: 'Ling chunein', attrs: { value: '' } }),
+    el('option', { text: 'Mahila', attrs: { value: 'female' } }),
+    el('option', { text: 'Purush', attrs: { value: 'male' } }),
+  ]);
+  const stateInput = el('input', { attrs: { type: 'text', maxlength: '40', placeholder: 'State, e.g. Karnataka', 'aria-label': 'State' } });
+  const form = el('form', { className: 'card inline-form' }, [
+    el('div', { className: 'card-head' }, [el('h2', { text: 'Apni jaankari bharein' })]),
+    el('div', { className: 'form-row' }, [occupation, age, income]),
+    el('div', { className: 'form-row' }, [gender, stateInput, el('button', { className: 'btn primary', text: 'Yojana dhoondhein', attrs: { type: 'submit' } })]),
+  ]);
+  form.addEventListener('submit', async (event) => {
     event.preventDefault();
-    const name = nameInput.value.trim();
-    const upi = upiInput.value.trim();
-    // Phone numbers are stored as digits with the country code: "98765 43210" -> "919876543210".
-    let phone = phoneInput.value.replace(/\D/g, '');
-    if (phone.length === 10) phone = `91${phone}`;
-    if (!name) return;
-    if (!upi && !phone) {
-      toast('Add a UPI ID, a WhatsApp number, or both.', 'warn');
-      return;
+    const profile = { occupation: occupation.value, age: age.value, income: income.value, gender: gender.value, state: stateInput.value };
+    try {
+      state.lastSchemes = await api('/api/schemes', { method: 'POST', body: { profile } });
+      renderSchemeFinder();
+    } catch (err) {
+      toast(err.message, 'error');
     }
-    if (upi && !/^[\w.-]+@[\w.-]+$/.test(upi)) {
-      toast('UPI ID looks wrong. Example: ramesh@ybl', 'warn');
-      return;
-    }
-    const map = loadPayees();
-    map[name.toLowerCase()] = { name, upi, phone };
-    savePayees(map);
-    toast('Payee saved.', 'good');
-    renderLauncher();
   });
+
+  const result = state.lastSchemes;
+  const sections = [];
+  if (result) {
+    sections.push(el('p', { className: 'lede', text: result.message }));
+    const { eligible, check, not } = result.groups;
+    if (eligible.length) sections.push(el('div', { className: 'card' }, [el('h2', { text: 'Aapke jawab se fit (' + eligible.length + ')' }), el('ul', { className: 'schemes' }, eligible.map(schemeCard))]));
+    if (check.length) sections.push(el('div', { className: 'card' }, [el('h2', { text: 'Aur jaankari chahiye (' + check.length + ')' }), el('ul', { className: 'schemes' }, check.map(schemeCard))]));
+    if (not.length) sections.push(el('details', { className: 'card' }, [el('summary', { text: 'Aapke liye fit nahi (' + not.length + ')' }), el('ul', { className: 'schemes' }, not.map(schemeCard))]));
+  }
 
   $('feature-page').replaceChildren(
     el('p', { className: 'eyebrow', text: 'Feature 2' }),
-    el('h1', { text: 'Zero-Hunting Launcher' }),
-    el('p', { className: 'lede', text: 'Say what you want. The app opens the right app for you. You tap once and approve with your fingerprint or PIN.' }),
-    el('div', { className: 'card' }, [
-      el('h2', { text: 'Pay by voice' }),
-      el('p', { className: 'lede', text: 'Save the receiver\'s UPI ID below. Then say "Ramesh ko 250 rupaye bhejo" in Start conversation.' }),
-    ]),
-    addForm,
-    el('div', { className: 'card' }, [
-      el('div', { className: 'card-head' }, [el('h2', { text: 'Saved payees' })]),
-      rows.length ? el('ul', { className: 'rows' }, rows) : el('p', { className: 'empty', text: 'No payees yet. Add one above.' }),
-    ]),
+    el('h1', { text: 'Sarkari Yojana Mitra' }),
+    el('p', { className: 'lede', text: 'Apni baat bolein ya form bharein. Main aapke liye yojana, documents aur official portal dikhaunga. Final eligibility official portal par hi confirm hogi.' }),
+    el('p', { className: 'muted', text: 'Bolne ka example: "Main Bangalore mein student hoon, family income 2 lakh hai, kaunsi scholarship milegi?"' }),
+    form,
+    ...sections,
   );
 }
 
