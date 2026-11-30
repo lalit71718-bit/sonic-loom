@@ -214,10 +214,10 @@ function startSession() {
     $('text').focus();
     return;
   }
+  // Start works from any page: it does not change the page, and the voice listens for every feature.
   state.session = true;
-  location.hash = '#voice';
-  addBubble('assistant', 'Haan, bolo. Sale, udhaar, payment ya balance.');
-  speak('Haan, bolo.').then(() => { if (state.session) listen(); });
+  addBubble('assistant', 'Haan, bolo. Main sun raha hoon.');
+  speak('Haan, bolo. Main sun raha hoon.').then(() => { if (state.session) listen(); });
   refreshStatus();
 }
 
